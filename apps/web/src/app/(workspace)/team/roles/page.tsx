@@ -21,7 +21,7 @@ export default async function Roles() {
         .filter(([op]) => required[op] === key)
         .map(([key, label]) => ({ key, label, allowed: can(c, key) })),
     }));
-  const editor = (r?: ReturnType<typeof teamRoles>[number], selected: string[] = []) => {
+  const editor = (r?: Awaited<ReturnType<typeof teamRoles>>[number], selected: string[] = []) => {
     const editable = can(c, "role") && r?.id !== c.role && selected.every((p) => can(c, p));
     return (
       <RoleEditor
@@ -53,8 +53,8 @@ export default async function Roles() {
       action={can(c, "role") && editor()}
     >
       <RoleGrid
-        items={teamRoles(t).map((r) => {
-          const permissions: string[] = JSON.parse(r.permissions);
+        items={(await teamRoles(t)).map((r) => {
+          const permissions: string[] = r.permissions;
           const Icon =
             r.kind === "admin"
               ? ShieldCheck

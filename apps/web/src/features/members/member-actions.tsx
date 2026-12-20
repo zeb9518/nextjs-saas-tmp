@@ -165,6 +165,7 @@ export function MemberActions({
               <DialogDescription className="break-all">登录账号 @{member.login}</DialogDescription>
             </DialogHeader>
             <WorkForm
+              onSuccess={close}
               team={team}
               id={member.id}
               op={allowed.editMember ? "editMember" : "assign"}
@@ -215,7 +216,13 @@ export function MemberActions({
                 {confirmation.description}
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <WorkForm team={team} id={member.id} op={operation} className="grid gap-3">
+            <WorkForm
+              onSuccess={close}
+              team={team}
+              id={member.id}
+              op={operation}
+              className="grid gap-3"
+            >
               <input type="hidden" name="memberLogin" value={member.login} />
               {operation === "remove" && member.managed && (
                 <input type="hidden" name="deleteAccount" value="yes" />

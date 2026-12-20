@@ -69,7 +69,12 @@ async function test() {
     await expectFieldError(a, "password");
     await a.fill("[name=old]", "wrong-password");
     await a.fill("[name=password]", password + "new");
-    await a.getByRole("button", { name: "更新密码" }).click();
+    const [wrongPassword] = await Promise.all([
+      a.waitForResponse(host + "/api/workspace", { timeout: 10000 }),
+      a.locator("[name=password]").press("Enter"),
+    ]);
+    assert.equal(wrongPassword.status(), 403);
+    assert.equal((await wrongPassword.json()).field, "old");
     await expectFieldError(a, "old");
     assert.equal(await a.inputValue("[name=password]"), password + "new");
     await a.getByRole("button", { name: "开启二次验证" }).click();
@@ -283,7 +288,7 @@ async function test() {
     await reset.click();
     await a.getByRole("alertdialog").getByText("确认恢复").click();
     await a.waitForSelector("text=已保存");
-    assert.equal(await a.getByText("隐藏", { exact: true }).count(), 0);
+    await a.getByText("隐藏", { exact: true }).waitFor({ state: "detached" });
     assert.equal(
       await a.locator("tbody button[aria-label^=收起]").nth(1).getAttribute("aria-label"),
       "收起团队管理",
@@ -302,10 +307,10 @@ async function test() {
     await api(a, "memberStatus", t, { id: invitedId, disabled: "0" });
     await api(m, "switch", u, { id: t });
     await a.getByRole("button", { name: "移除", exact: true }).click();
-    const refreshed = a.waitForEvent("load");
+    const removed = a.locator("tbody tr").filter({ hasText: "团队内姓名" });
     await a.getByRole("alertdialog").getByText("确认移除", { exact: true }).click();
-    await refreshed;
     await a.waitForSelector("text=已保存");
+    await removed.waitFor({ state: "detached" });
     await api(m, "profile", t, { name: "x" }, 403);
     await a.goto(host + "/system/logs");
     assert(await a.getByText("移除成员").count());
@@ -336,12 +341,12 @@ async function test() {
     await b.close();
   }
 }
-async function run() {
+async function run(env) {
   const dir = mkdtempSync(join(tmpdir(), "emp-workspace-"));
   const server = spawn(
     process.execPath,
     [require.resolve("next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)],
-    { env: { ...process.env, EMP_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] },
+    { env: { ...env, EMP_DATA_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] },
   );
   const exit = once(server, "exit");
   try {
@@ -354,11 +359,13 @@ async function run() {
     await test();
   } finally {
     server.kill();
+    const timer = setTimeout(() => server.kill("SIGKILL"), 5000);
     await exit;
+    clearTimeout(timer);
     rmSync(dir, { recursive: true });
   }
 }
-run().catch((err) => {
+require("./test-db.cjs")(run).catch((err) => {
   console.error(err);
   process.exitCode = 1;
 });

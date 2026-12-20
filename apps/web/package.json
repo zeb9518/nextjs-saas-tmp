@@ -8,7 +8,12 @@
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "oxlint src && node scripts/check-ui.mjs",
-    "format": "oxfmt --write src"
+    "format": "oxfmt --write src",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node scripts/migrate.cjs",
+    "db:seed": "tsx scripts/seed.ts",
+    "db:import": "node scripts/import-sqlite.cjs",
+    "test:cache": "tsx scripts/cache-test.ts && tsx scripts/cache-test.ts --offline"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -33,10 +38,13 @@
     "@radix-ui/react-tooltip": "^1.2.8",
     "@tailwindcss/postcss": "^4.3.5",
     "class-variance-authority": "^0.7.1",
+    "drizzle-orm": "0.45",
+    "ioredis": "5",
     "lucide-react": "^1.8.0",
     "next": "16.4.6",
     "next-themes": "^0.4.6",
     "otpauth": "^9.6.0",
+    "pg": "8",
     "qrcode.react": "^4.2.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -46,11 +54,14 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
+    "@types/pg": "8",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "drizzle-kit": "0.31",
     "oxfmt": "^0.73.0",
     "oxlint": "^1.94.0",
     "playwright-core": "1.56.1",
+    "tsx": "4",
     "typescript": "7.0.2"
   }
 }

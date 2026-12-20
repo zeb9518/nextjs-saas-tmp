@@ -2,7 +2,6 @@
 import { useState, type ReactNode } from "react";
 import { ShieldCheck, ChevronRight, Folder, FolderOpen } from "lucide-react";
 import {
-  Dialog,
   DialogTrigger,
   DialogContent,
   DialogHeader,
@@ -16,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldInput } from "@/components/validated-form";
-import { WorkForm, WorkSubmit } from "@/components/work-form";
+import { FormDialog, WorkForm, WorkSubmit } from "@/components/work-form";
 
 type Permission = { key: string; label: string; allowed: boolean };
 type PagePermission = Permission & { group: string; actions: Permission[] };
@@ -30,12 +29,12 @@ type Props = {
 
 export function RoleEditor({ trigger, ...props }: Props & { trigger: ReactNode }) {
   return (
-    <Dialog>
+    <FormDialog>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-clip p-0 sm:max-w-xl">
         <RoleForm {...props} />
       </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 

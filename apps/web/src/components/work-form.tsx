@@ -10,6 +10,8 @@ import {
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 
+import { useRouter } from "next/navigation";
+import { Dialog } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { useFormStatus } from "react-dom";
 import { ValidatedForm } from "@/components/validated-form";
@@ -17,6 +19,15 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+const CloseOnSave = createContext<(() => void) | undefined>(undefined);
+export function FormDialog({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <CloseOnSave value={() => setOpen(false)}>{children}</CloseOnSave>
+    </Dialog>
+  );
+}
 const Saving = createContext(false);
 export function WorkSubmit({
   children,
@@ -56,6 +67,7 @@ export function WorkForm({
   confirmDescription,
   confirmLabel,
   onSaved,
+  onSuccess,
   onSaving,
 }: {
   team: number;
@@ -66,9 +78,13 @@ export function WorkForm({
   confirmText?: string;
   confirmDescription?: string;
   confirmLabel?: string;
+  onSuccess?: () => void;
   onSaved?: (data: FormData) => void;
   onSaving?: (saving: boolean) => void;
 }) {
+  const router = useRouter();
+  const close = useContext(CloseOnSave);
+  const [revision, bump] = useState(0);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
   const [confirmation, setConfirmation] = useState<FormData | null>(null);
@@ -91,9 +107,16 @@ export function WorkForm({
         onSaved(data);
         return;
       }
-      sessionStorage.setItem("emp-saved", "1");
-      if (result.redirect) location.assign(result.redirect);
-      else location.reload();
+      if (result.redirect) {
+        sessionStorage.setItem("emp-saved", "1");
+        location.assign(result.redirect);
+        return;
+      }
+      setPending(false);
+      if (op === "password") bump((x) => x + 1);
+      (onSuccess ?? close)?.();
+      router.refresh();
+      toast.success("已保存");
     } catch {
       setMessage("保存失败，请刷新后重试");
       setPending(false);
@@ -103,6 +126,7 @@ export function WorkForm({
   }
   return (
     <ValidatedForm
+      key={revision}
       className={className}
       save={async (data) => {
         if (pending) return;

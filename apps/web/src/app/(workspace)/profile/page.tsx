@@ -1,3 +1,6 @@
+import { db } from "@/server/db";
+import { invites as i, teams as t, roles as r } from "@/server/db/schema";
+import { eq, and } from "drizzle-orm";
 import { Input } from "@/components/ui/input";
 import { UserCog, KeyRound, Users, Mail } from "lucide-react";
 import { Main, PageHeading } from "@/components/layout/main";
@@ -8,7 +11,7 @@ import { Separator } from "@/components/ui/separator";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 import { Label } from "@/components/ui/label";
-import { guard, rows, teams, type Team } from "@/server/workspace";
+import { guard, teams } from "@/server/workspace";
 import { hasAuthenticator } from "@/server/totp";
 import { WorkForm, WorkSubmit } from "@/components/work-form";
 import { FieldInput } from "@/components/validated-form";
@@ -19,10 +22,16 @@ export default async function Profile({
   searchParams: Promise<{ denied?: string; tab?: string }>;
 }) {
   const c = await guard();
-  const invites = rows<Team & { role: string }>(
-    "SELECT t.id,t.name,r.name role FROM invites i JOIN teams t ON i.team=t.id JOIN roles r ON r.id=i.role AND r.team=i.team WHERE i.user=?",
-    c.id,
-  );
+  const [invites, teamList, enabled] = await Promise.all([
+    db
+      .select({ id: t.id, name: t.name, role: r.name })
+      .from(i)
+      .innerJoin(t, eq(i.team, t.id))
+      .innerJoin(r, and(eq(r.id, i.role), eq(r.team, i.team)))
+      .where(eq(i.user, c.id)),
+    teams(c.id),
+    hasAuthenticator(c.id),
+  ]);
 
   const { tab, denied } = await searchParams;
   const items = [
@@ -62,7 +71,7 @@ export default async function Profile({
               desc={c.managed ? "当前账号由所属团队管理。" : "切换工作空间，或创建一个独立团队。"}
             >
               <div className="space-y-5">
-                {teams(c.id).map((t) => (
+                {teamList.map((t) => (
                   <WorkForm
                     key={t.id}
                     team={c.team}
@@ -120,7 +129,7 @@ export default async function Profile({
           ) : tab === "security" ? (
             <ContentSection title="账号安全" desc="更改二次验证或密码后，其他设备需要重新登录。">
               <div>
-                <Authenticator enabled={hasAuthenticator(c.id)} />
+                <Authenticator enabled={enabled} />
                 <Separator className="my-5" />
                 <WorkForm team={c.team} op="password" className="space-y-4">
                   <h4 className="flex items-center gap-2 font-medium">

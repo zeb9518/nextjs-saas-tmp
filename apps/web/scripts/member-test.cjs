@@ -32,9 +32,7 @@ module.exports = async function testMembers(browser, host, owner, team, api, see
   async function status(label, next) {
     await button(row, label).click();
     await expectIdentity(owner.getByRole("alertdialog"));
-    const refreshed = owner.waitForEvent("load");
     await button(owner.getByRole("alertdialog"), "确认" + label).click();
-    await refreshed;
     await row.getByText(next, { exact: true }).waitFor();
   }
   await api(owner, "role", team, { name: "仅个人中心" });
@@ -196,9 +194,7 @@ module.exports = async function testMembers(browser, host, owner, team, api, see
   const confirm = owner.getByRole("alertdialog");
   await expectIdentity(confirm);
   await confirm.getByText(/原动态验证码和恢复码将失效/).waitFor();
-  const refreshed = owner.waitForEvent("load");
   await button(confirm, "确认解绑").click();
-  await refreshed;
   await row.getByText("验证器未绑定", { exact: true }).waitFor();
   await owner.setViewportSize({ width: 1280, height: 800 });
   await row.getByText("未绑定", { exact: true }).waitFor();
@@ -214,6 +210,7 @@ module.exports = async function testMembers(browser, host, owner, team, api, see
   await button(row, "移除").click();
   await expectIdentity(owner.getByRole("alertdialog"));
   await button(owner.getByRole("alertdialog"), "确认删除账号").click();
+  await owner.getByRole("alertdialog").waitFor({ state: "detached" });
   await row.waitFor({ state: "detached" });
   await unbound.goto(host + "/dashboard");
   await unbound.waitForURL(host + "/");

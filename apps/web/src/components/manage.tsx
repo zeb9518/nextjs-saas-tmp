@@ -1,6 +1,5 @@
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -9,7 +8,7 @@ import {
   DialogFooter,
   DialogClose,
 } from "@/components/ui/dialog";
-import { WorkForm, WorkSubmit } from "./work-form";
+import { FormDialog, WorkForm, WorkSubmit } from "./work-form";
 import { Main, PageHeading } from "./layout/main";
 import { Table, TableHeader, TableRow, TableHead, TableBody } from "./ui/table";
 import type { ReactNode } from "react";
@@ -91,7 +90,7 @@ export function Editor({
   save?: string;
 }) {
   return (
-    <Dialog>
+    <FormDialog>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto max-sm:p-4">
         <DialogHeader className="text-start">
@@ -110,6 +109,6 @@ export function Editor({
           </DialogFooter>
         </WorkForm>
       </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }

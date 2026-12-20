@@ -1,29 +1,29 @@
-import { guard, navigation, one, sessionKey, teams } from "@/server/workspace";
-import { hasAuthenticator } from "@/server/totp";
+import { guard, navigation, shouldIntroduce, teams } from "@/server/workspace";
+
 import { Authenticator } from "@/features/settings/components/authenticator";
 import { cookies } from "next/headers";
 import { Workspace } from "@/components/layout/workspace";
 export const metadata = { robots: { index: false, follow: false } };
 export default async function Layout({ children }: { children: React.ReactNode }) {
   const c = await guard();
-  const firstLogin = one(
-    "SELECT 1 FROM totp_intros WHERE user=? AND session=?",
-    c.id,
-    await sessionKey(),
-  );
+  const [firstLogin, list, groups] = await Promise.all([
+    shouldIntroduce(c.id),
+    teams(c.id),
+    navigation(c),
+  ]);
   return (
     <Workspace
-      teams={teams(c.id)}
+      teams={list}
       managed={!!c.managed}
       teamId={c.team}
       role={c.roleName}
       login={c.login}
       name={c.memberName ?? c.name}
-      groups={navigation(c)}
+      groups={groups}
       defaultOpen={(await cookies()).get("sidebar_state")?.value !== "false"}
     >
       {children}
-      {!!firstLogin && !hasAuthenticator(c.id) && <Authenticator enabled={false} intro />}
+      {firstLogin && <Authenticator enabled={false} intro />}
     </Workspace>
   );
 }

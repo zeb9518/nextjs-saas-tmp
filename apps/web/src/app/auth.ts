@@ -1,21 +1,21 @@
 "use server";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { eq, sql } from "drizzle-orm";
+import { db, atomic, pgCode, type Tx } from "@/server/db";
+import { sessions, intros, challenges } from "@/server/db/schema";
 import {
-  atomic,
   context,
   digest,
   landingPage,
   log,
   matches,
-  one,
   passwordHash,
   register,
-  run,
   secret,
   sessionKey,
-  teams,
-  type User,
+  availableTeams,
+  userByLogin,
 } from "@/server/workspace";
 import {
   challengeCookie,
@@ -33,7 +33,28 @@ const cookieOptions = {
   path: "/",
 } as const;
 
-function createSession(
+// Expiry is enforced on every read. Clean a bounded batch outside the login transaction.
+let cleanAfter = 0;
+async function pruneExpired() {
+  const now = Date.now();
+  if (now < cleanAfter) return;
+  cleanAfter = now + 60000;
+  try {
+    await db.execute(sql`
+      WITH expired_challenges AS (
+        DELETE FROM totp_challenges WHERE token IN
+          (SELECT token FROM totp_challenges WHERE expires <= ${now} ORDER BY expires LIMIT 500 FOR UPDATE SKIP LOCKED)
+      )
+      DELETE FROM sessions WHERE token IN
+        (SELECT token FROM sessions WHERE expires <= ${now} ORDER BY expires LIMIT 500 FOR UPDATE SKIP LOCKED)
+    `);
+  } catch {
+    console.warn("过期会话清理失败，稍后重试");
+  }
+}
+
+async function createSession(
+  tx: Tx,
   id: number,
   team: number,
   login: string,
@@ -42,21 +63,21 @@ function createSession(
   recovered = false,
 ) {
   const session = digest(token);
-  run("DELETE FROM sessions WHERE expires<=? OR token=?", Date.now(), old);
-  run("INSERT INTO sessions VALUES(?,?,?,?)", session, id, team, Date.now() + sessionTTL * 1000);
-  run(
-    "INSERT INTO totp_intros(user,session) VALUES(?,?) ON CONFLICT(user) DO NOTHING",
-    id,
-    session,
-  );
-  log(team, login, recovered ? "使用恢复码登录" : "登录");
+  await tx.delete(sessions).where(eq(sessions.token, old));
+  await tx
+    .insert(sessions)
+    .values({ token: session, user: id, team, expires: Date.now() + sessionTTL * 1000 });
+  await tx
+    .insert(intros)
+    .values({ user: id, session })
+    .onConflictDoNothing({ target: intros.user });
+  await log(tx, team, login, recovered ? "使用恢复码登录" : "登录");
 }
-
 async function finishLogin(token: string) {
   const jar = await cookies();
   jar.delete(challengeCookie);
   jar.set("emp_session", token, { ...cookieOptions, maxAge: sessionTTL });
-  redirect(landingPage(digest(token)) ?? "/");
+  redirect((await landingPage(digest(token))) ?? "/");
 }
 
 export async function login(data: FormData) {
@@ -70,32 +91,38 @@ export async function login(data: FormData) {
   const old = await sessionKey();
   const jar = await cookies();
   const previous = digest(jar.get(challengeCookie)?.value ?? "");
-  const result = atomic(() => {
-    const existing = one<User>("SELECT * FROM users WHERE login=?", login);
-    if (signup && existing) return "failed";
-    if (!signup && (!existing || !matches(password, existing.salt, existing.hash))) return "failed";
-    const salt = secret();
-    const id = existing?.id ?? register(login, salt, passwordHash(password, salt));
-    const team = teams(id)[0];
+
+  const existing = await userByLogin(login);
+  const failed = signup
+    ? { field: "user", error: "该账号已注册，请更换账号或直接登录" }
+    : { field: "password", error: "账号或密码错误，请检查后重试" };
+  if (signup ? !!existing : !existing || !(await matches(password, existing.salt, existing.hash)))
+    return failed;
+  const salt = secret(),
+    hash = signup ? await passwordHash(password, salt) : "";
+  await pruneExpired();
+  const result = await atomic(async (tx) => {
+    // Check password version again after the expensive asynchronous work.
+    const user = signup ? await register(tx, login, salt, hash) : await userByLogin(login, tx);
+    if (!user || (!signup && (user.hash !== existing?.hash || user.id !== existing.id)))
+      return "failed";
+    const [team] = await availableTeams(user.id, tx).limit(1);
     if (!team) return "disabled";
-    run("DELETE FROM totp_challenges WHERE expires<=? OR token=?", Date.now(), previous);
-    if (existing && hasAuthenticator(existing.id)) {
-      run(
-        "INSERT INTO totp_challenges(token,user,expires) VALUES(?,?,?)",
-        digest(token),
-        existing.id,
-        Date.now() + challengeTTL * 1000,
-      );
+    await tx.delete(challenges).where(eq(challenges.token, previous));
+    if (!signup && (await hasAuthenticator(user.id, tx))) {
+      await tx
+        .insert(challenges)
+        .values({ token: digest(token), user: user.id, expires: Date.now() + challengeTTL * 1000 });
       return "challenge";
     }
-    createSession(id, team.id, existing?.login ?? login, token, old);
+    await createSession(tx, user.id, team.id, user.login, token, old);
     return "ok";
+  }).catch((e) => {
+    if (signup && pgCode(e) === "23505") return "failed";
+    throw e;
   });
   if (result === "disabled") return { field: "user", error: "账号已禁用，请联系团队管理员" };
-  if (result === "failed")
-    return signup
-      ? { field: "user", error: "该账号已注册，请更换账号或直接登录" }
-      : { field: "password", error: "账号或密码错误，请检查后重试" };
+  if (result === "failed") return failed;
   if (result === "challenge") {
     jar.set(challengeCookie, token, { ...cookieOptions, maxAge: challengeTTL });
     redirect("/verify");
@@ -108,15 +135,15 @@ export async function verifyLogin(data: FormData) {
   const old = await sessionKey();
   const token = secret();
   const code = String(data.get("code") ?? "").trim();
-  const result = atomic(() => {
-    const user = challengeUser(challenge);
+  const result = await atomic(async (tx) => {
+    const user = await challengeUser(challenge, tx);
     if (!user) return "expired";
-    const team = teams(user.id)[0];
+    const [team] = await availableTeams(user.id, tx).limit(1);
     if (!team) return "expired";
-    const outcome = verifyFactor(user.id, code);
+    const outcome = await verifyFactor(tx, user.id, code);
     if (outcome !== "verified" && outcome !== "recovered") return outcome;
-    run("DELETE FROM totp_challenges WHERE token=?", digest(challenge));
-    createSession(user.id, team.id, user.login, token, old, outcome === "recovered");
+    await tx.delete(challenges).where(eq(challenges.token, digest(challenge)));
+    await createSession(tx, user.id, team.id, user.login, token, old, outcome === "recovered");
     return "ok";
   });
   if (result === "expired") redirect("/?error=expired");
@@ -135,11 +162,13 @@ export async function verifyLogin(data: FormData) {
 export async function logout() {
   const token = await sessionKey();
   const jar = await cookies();
-  atomic(() => {
-    const c = context(token);
-    if (c) log(c.team, c.login, "退出登录");
-    run("DELETE FROM sessions WHERE token=?", token);
-    run("DELETE FROM totp_challenges WHERE token=?", digest(jar.get(challengeCookie)?.value ?? ""));
+  await atomic(async (tx) => {
+    const c = await context(token, tx);
+    if (c) await log(tx, c.team, c.login, "退出登录");
+    await tx.delete(sessions).where(eq(sessions.token, token));
+    await tx
+      .delete(challenges)
+      .where(eq(challenges.token, digest(jar.get(challengeCookie)?.value ?? "")));
   });
   jar.delete("emp_session");
   jar.delete(challengeCookie);

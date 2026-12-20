@@ -1,5 +1,5 @@
 import { MailPlus, ShieldCheck, ShieldOff } from "lucide-react";
-import { can, rows, guard, teamRoles } from "@/server/workspace";
+import { can, guard, teamRoles } from "@/server/workspace";
 import { Page, DataTable, Editor } from "@/components/manage";
 import { Button } from "@/components/ui/button";
 import { FieldInput } from "@/components/validated-form";
@@ -8,16 +8,10 @@ import { Badge } from "@/components/ui/badge";
 import { TableRow, TableCell } from "@/components/ui/table";
 import { AddMember, MemberActions } from "@/features/members/member-actions";
 import { MemberRole } from "@/features/members/member-credentials";
-import { MemberIdentity, type MemberRef } from "@/features/members/member-identity";
+import { MemberIdentity } from "@/features/members/member-identity";
 
-type Person = MemberRef & {
-  role: number | null;
-  roleName: string | null;
-  managed: number;
-  disabled: number;
-  bound: number;
-};
-
+import { Pagination, SearchForm } from "@/components/list-controls";
+import { memberPage, type SearchParams } from "@/server/lists";
 function AuthenticatorStatus({ bound, compact = false }: { bound: boolean; compact?: boolean }) {
   const Icon = bound ? ShieldCheck : ShieldOff;
   return (
@@ -32,23 +26,18 @@ function AuthenticatorStatus({ bound, compact = false }: { bound: boolean; compa
   );
 }
 
-export default async function Members() {
+export default async function Members({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const c = await guard("members"),
     team = c.team;
-  const members = rows<Person>(
-    `SELECT u.id,COALESCE(m.display_name,u.name) name,u.login,m.role,m.managed,m.disabled,r.name roleName,
-            EXISTS(SELECT 1 FROM totp_factors f WHERE f.user=u.id) bound
-     FROM members m JOIN users u ON m.user=u.id LEFT JOIN roles r ON m.role=r.id AND m.team=r.team
-     WHERE m.team=? ORDER BY m.role IS NOT NULL,u.id`,
-    team,
-  );
-  const pending = rows<MemberRef & { roleName: string }>(
-    "SELECT u.name,u.login,u.id,r.name roleName FROM invites i JOIN users u ON u.id=i.user JOIN roles r ON r.id=i.role AND r.team=i.team WHERE i.team=?",
-    team,
-  );
-  const roles = teamRoles(team)
-    .filter((r) => JSON.parse(r.permissions).every((p: string) => can(c, p)))
+  const [data, options] = await Promise.all([
+    memberPage(team, await searchParams),
+    teamRoles(team, false),
+  ]);
+  const { members, pending } = data;
+  const roles = options
+    .filter((r) => r.permissions.every((p) => can(c, p)))
     .map(({ id, name }) => ({ id, name }));
+  const allowedRoles = new Set(roles.map((r) => r.id));
   return (
     <Page
       title="团队成员"
@@ -86,12 +75,14 @@ export default async function Members() {
         </div>
       }
     >
+      <SearchForm members q={data.q} size={data.size} />
       <DataTable
         headers={["姓名 / 账号", "角色", "状态", "Google Authenticator", "操作"]}
         className="@max-2xl/content:table-fixed @max-2xl/content:[&_th:first-child]:w-[38%] @max-2xl/content:[&_th:last-child]:w-14 @max-2xl/content:[&_th:nth-child(3)]:w-20 @max-2xl/content:[&_th:nth-child(4)]:hidden"
       >
         {members.map((m) => {
-          const edit = m.id !== c.owner && m.id !== c.id && roles.some((r) => r.id === m.role);
+          const edit =
+            m.id !== c.owner && m.id !== c.id && m.role !== null && allowedRoles.has(m.role);
           return (
             <TableRow key={m.id}>
               <TableCell className="max-w-64 whitespace-normal">
@@ -159,7 +150,15 @@ export default async function Members() {
             <TableCell>—</TableCell>
           </TableRow>
         ))}
+        {!data.total && (
+          <TableRow>
+            <TableCell colSpan={5} className="h-24 text-muted-foreground">
+              <div className="text-center">未找到匹配的成员</div>
+            </TableCell>
+          </TableRow>
+        )}
       </DataTable>
+      <Pagination {...data} />
     </Page>
   );
 }

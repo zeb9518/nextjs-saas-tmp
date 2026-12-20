@@ -1,32 +1,21 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Secret, TOTP } from "otpauth";
-import { digest, dir, one, run } from "./workspace";
+import { and, eq, gt, inArray, lte } from "drizzle-orm";
+import { digest, dir } from "./workspace";
+import { db, type Reader, type Tx } from "./db";
+import { challenges, factors, setups, users } from "./db/schema";
 
 export const challengeTTL = 300;
 export const challengeCookie = "emp_challenge";
-
-type Factor = {
-  sealed: string;
-  last_counter: number;
-  recovery: string;
-  failures: number;
-  locked_until: number;
-};
-
-export function hasAuthenticator(user: number) {
-  return !!one("SELECT 1 FROM totp_factors WHERE user=?", user);
+export async function hasAuthenticator(user: number, conn: Reader = db) {
+  return !!(await conn.select({ id: factors.user }).from(factors).where(eq(factors.user, user)))[0];
 }
-
-// For a single-machine install, keep the encryption key outside the SQLite database.
-function encryptionKey(create = false) {
+function encryptionKey() {
   const path = join(dir, "totp.key");
   let key = process.env.EMP_TOTP_KEY;
   if (!key) {
-    if (create && !existsSync(path) && !one("SELECT 1 FROM totp_factors LIMIT 1")) {
-      writeFileSync(path, randomBytes(32).toString("hex"), { mode: 0o600, flag: "wx" });
-    }
     key = readFileSync(path, "utf8").trim();
   }
   if (!/^[a-f0-9]{64}$/i.test(key)) throw new Error("无效的二次验证加密密钥");
@@ -35,7 +24,7 @@ function encryptionKey(create = false) {
 
 function seal(user: number, value: string) {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(true), iv);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
   cipher.setAAD(Buffer.from("totp:" + user));
   const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString("base64");
@@ -61,76 +50,94 @@ function verifyCounter(user: number, sealed: string, token: string, afterCounter
   return delta === null ? null : otp.counter({ timestamp }) + delta;
 }
 
-// Mutations run inside the caller's BEGIN IMMEDIATE transaction.
-export function startSetup(user: number, login: string, session: string) {
+export async function startSetup(tx: Tx, user: number, login: string, session: string) {
+  const file = join(dir, "totp.key");
+  if (!process.env.EMP_TOTP_KEY && !existsSync(file)) {
+    if ((await tx.select({ id: factors.user }).from(factors).limit(1)).length)
+      throw Error("缺少原验证器密钥");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try {
+      writeFileSync(file, randomBytes(32).toString("hex"), { mode: 0o600, flag: "wx" });
+    } catch (e) {
+      if (!existsSync(file)) throw e;
+    }
+  }
   const key = new Secret({ size: 20 }).base32;
-  run("DELETE FROM totp_setup WHERE expires<=?", Date.now());
-  run(
-    "INSERT OR REPLACE INTO totp_setup(session,sealed,expires) VALUES(?,?,?)",
-    session,
-    seal(user, key),
-    Date.now() + 600_000,
-  );
+  const data = { sealed: seal(user, key), expires: Date.now() + 600000 };
+  await tx
+    .delete(setups)
+    .where(
+      inArray(
+        setups.session,
+        tx
+          .select({ session: setups.session })
+          .from(setups)
+          .where(lte(setups.expires, Date.now()))
+          .orderBy(setups.expires)
+          .limit(100)
+          .for("update", { skipLocked: true }),
+      ),
+    );
+  await tx
+    .insert(setups)
+    .values({ session, ...data })
+    .onConflictDoUpdate({ target: setups.session, set: data });
   return { key, uri: authenticator(key, login).toString() };
 }
-
-export function finishSetup(user: number, session: string, code: string) {
-  const setup = one<{ sealed: string }>(
-    "SELECT sealed FROM totp_setup WHERE session=? AND expires>?",
-    session,
-    Date.now(),
-  );
+export async function finishSetup(tx: Tx, user: number, session: string, code: string) {
+  const [setup] = await tx
+    .select()
+    .from(setups)
+    .where(and(eq(setups.session, session), gt(setups.expires, Date.now())))
+    .for("update");
   if (!setup) return { error: "二维码已过期，请关闭后重新开启。" };
   const counter = verifyCounter(user, setup.sealed, code);
   if (counter === null) return { error: "验证码不正确，请检查绑定的账号和手机时间。" };
-
   const codes = Array.from({ length: 8 }, () =>
     randomBytes(16).toString("hex").match(/.{8}/g)!.join("-"),
   );
-  run(
-    "INSERT INTO totp_factors(user,sealed,last_counter,recovery) VALUES(?,?,?,?)",
-    user,
-    setup.sealed,
-    counter,
-    JSON.stringify(codes.map(digest)),
-  );
-  run("DELETE FROM totp_setup WHERE session=?", session);
+  await tx
+    .insert(factors)
+    .values({ user, sealed: setup.sealed, lastCounter: counter, recovery: codes.map(digest) });
+  await tx.delete(setups).where(eq(setups.session, session));
   return { codes };
 }
-
-export function challengeUser(token: string) {
-  return one<{ id: number; login: string }>(
-    `SELECT u.id,u.login FROM totp_challenges c JOIN users u ON u.id=c.user
-     WHERE c.token=? AND c.expires>?`,
-    digest(token),
-    Date.now(),
-  );
+export async function challengeUser(token: string, conn: Reader = db) {
+  return (
+    await conn
+      .select({ id: users.id, login: users.login })
+      .from(challenges)
+      .innerJoin(users, eq(users.id, challenges.user))
+      .where(and(eq(challenges.token, digest(token)), gt(challenges.expires, Date.now())))
+  )[0];
 }
-
-export function verifyFactor(user: number, code: string) {
-  const factor = one<Factor>("SELECT * FROM totp_factors WHERE user=?", user);
+export async function verifyFactor(tx: Tx, user: number, code: string) {
+  const [factor] = await tx.select().from(factors).where(eq(factors.user, user)).for("update");
   if (!factor) return "expired";
-  if (factor.locked_until > Date.now()) return "locked";
-
-  const hashes: string[] = JSON.parse(factor.recovery);
+  if (factor.lockedUntil > Date.now()) return "locked";
+  const hashes = factor.recovery;
   const index = hashes.indexOf(digest(code.toLowerCase()));
-  const counter = verifyCounter(user, factor.sealed, code, factor.last_counter);
+  const counter = verifyCounter(user, factor.sealed, code, factor.lastCounter);
   if (counter === null && index === -1) {
     const locked = factor.failures >= 4;
-    run(
-      "UPDATE totp_factors SET failures=?,locked_until=? WHERE user=?",
-      locked ? 0 : factor.failures + 1,
-      locked ? Date.now() + 300_000 : 0,
-      user,
-    );
+    await tx
+      .update(factors)
+      .set({
+        failures: locked ? 0 : factor.failures + 1,
+        lockedUntil: locked ? Date.now() + 300000 : 0,
+      })
+      .where(eq(factors.user, user));
     return locked ? "locked" : "invalid";
   }
   if (index !== -1) hashes.splice(index, 1);
-  run(
-    "UPDATE totp_factors SET last_counter=?,recovery=?,failures=0,locked_until=0 WHERE user=?",
-    counter ?? factor.last_counter,
-    JSON.stringify(hashes),
-    user,
-  );
+  await tx
+    .update(factors)
+    .set({
+      lastCounter: counter ?? factor.lastCounter,
+      recovery: hashes,
+      failures: 0,
+      lockedUntil: 0,
+    })
+    .where(eq(factors.user, user));
   return index !== -1 ? "recovered" : "verified";
 }

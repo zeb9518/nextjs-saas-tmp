@@ -1,4 +1,6 @@
-# Next Emp 代码审查报告
+# Next Emp 代码审查报告（迁移前）
+
+本文记录 SQLite 版本的评审结果。现行实现见[架构报告](architecture.md)和[PostgreSQL 迁移指南](postgresql.md)。
 
 2026-12-18 · 模块路由调整后 · [架构与数据流](architecture.md)
 

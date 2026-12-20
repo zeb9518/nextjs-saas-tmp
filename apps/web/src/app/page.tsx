@@ -14,7 +14,7 @@ export default async function Home({
 }: {
   searchParams: Promise<{ error?: string; register?: string }>;
 }) {
-  const destination = landingPage(await sessionKey());
+  const destination = await landingPage(await sessionKey());
   if (destination) redirect(destination);
   const { register, error } = await searchParams;
   const signup = !!register;

@@ -1,7 +1,17 @@
+import { and, eq, ne } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { atomic, pgCode } from "@/server/db";
+import * as s from "@/server/db/schema";
+import {
+  changeMember,
+  permittedRole,
+  Invalid,
+  check,
+  type Credentials,
+} from "@/server/member-operations";
 import {
   actions,
   required,
-  atomic,
   can,
   context,
   createTeam,
@@ -9,27 +19,13 @@ import {
   log,
   matches,
   menus,
-  one,
   passwordHash,
-  run,
   secret,
   sessionKey,
   seedMenus,
-  type Role,
-  type User,
+  userById,
+  type Context,
 } from "@/server/workspace";
-import { NextResponse } from "next/server";
-class Invalid extends Error {
-  constructor(
-    message: string,
-    readonly field?: string,
-  ) {
-    super(message);
-  }
-}
-function check(ok: unknown, msg = "无权执行该操作", field?: string): asserts ok {
-  if (!ok) throw new Invalid(msg, field);
-}
 export async function POST(request: Request) {
   const error = (message: string, status = 403, field?: string) =>
     NextResponse.json({ error: message, field }, { status });
@@ -47,68 +43,86 @@ export async function POST(request: Request) {
   };
   const op = raw("op"),
     id = Number(raw("id"));
+
+  function authorize(c: Context | null): asserts c is Context {
+    check(c, "登录已失效，请重新登录");
+    check(Number(raw("team")) === c.team, "当前团队已变更，请刷新页面");
+    if (Object.hasOwn(required, op)) check(can(c, required[op]) && can(c, op));
+  }
   try {
-    const result = atomic(() => {
-      const c = context(token);
-      check(c, "登录已失效，请重新登录");
-      const t = c.team;
-      check(Number(raw("team")) === t, "当前团队已变更，请刷新页面");
-      if (Object.hasOwn(required, op)) check(can(c, required[op]) && can(c, op));
-      const audit = (details: string, event = actions[op]) => log(t, c.login, event, details);
-      const newPassword = () => {
-        const value = raw("password");
-        check(
-          value.length >= 12 && value.length <= 256,
-          "密码长度应为 12 至 256 个字符",
-          "password",
-        );
-        const salt = secret();
-        return { salt, hash: passwordHash(value, salt) };
-      };
-      const role = (rid: number, field?: string) => {
-        const r = one<Role>("SELECT * FROM roles WHERE team=? AND id=?", t, rid);
-        check(r, "请选择有效的角色", field);
-        check(
-          (JSON.parse(r.permissions) as string[]).every((p) => can(c, p)),
-          "不能管理权限高于自己的角色",
-          field,
-        );
-        return r;
-      };
+    check(Number.isSafeInteger(id) && id >= 0 && id <= 2147483647, "无效的编号");
+    let password: Credentials | undefined;
+    let previousHash: string | undefined;
+    if (["password", "addMember", "resetPassword"].includes(op)) {
+      const actor = await context(token);
+      authorize(actor);
+      if (op === "password") {
+        const u = await userById(actor.id);
+        check(u && (await matches(raw("old"), u.salt, u.hash)), "当前密码不正确", "old");
+        previousHash = u.hash;
+      }
+      const value = raw("password");
+      check(value.length >= 12 && value.length <= 256, "密码长度应为 12 至 256 个字符", "password");
+      const salt = secret();
+      password = { salt, hash: await passwordHash(value, salt) };
+    }
+    const result = await atomic(async (tx) => {
+      const c = await context(token, tx);
+      authorize(c);
+      const team = c.team;
+      const audit = (details: string, event = actions[op]) =>
+        log(tx, team, c.login, event, details);
+      if (required[op] === "members") {
+        await changeMember(tx, c, { text, raw, op, id }, password);
+        return "";
+      }
       switch (op) {
         case "profile":
-          run("UPDATE users SET name=? WHERE id=?", text("name"), c.id);
-          audit(text("name"), "更新个人资料");
+          await tx
+            .update(s.users)
+            .set({ name: text("name") })
+            .where(eq(s.users.id, c.id));
+          await audit(text("name"), "更新个人资料");
           break;
         case "password": {
-          const user = one<User>("SELECT * FROM users WHERE id=?", c.id)!;
-          check(matches(raw("old"), user.salt, user.hash), "当前密码不正确", "old");
-          const { salt, hash } = newPassword();
-          run("UPDATE users SET salt=?,hash=? WHERE id=?", salt, hash, c.id);
-          run("DELETE FROM sessions WHERE user=? AND token<>?", c.id, token);
-          run("DELETE FROM totp_challenges WHERE user=?", c.id);
-          run("DELETE FROM totp_setup WHERE session=?", token);
-          audit("", "修改密码");
+          check(password && previousHash);
+          const updated = await tx
+            .update(s.users)
+            .set(password)
+            .where(and(eq(s.users.id, c.id), eq(s.users.hash, previousHash)))
+            .returning({ id: s.users.id });
+          check(updated.length, "密码已更改，请重新输入", "old");
+          await tx
+            .delete(s.sessions)
+            .where(and(eq(s.sessions.user, c.id), ne(s.sessions.token, token)));
+          await tx.delete(s.challenges).where(eq(s.challenges.user, c.id));
+          await tx.delete(s.setups).where(eq(s.setups.session, token));
+          await audit("", "修改密码");
           break;
         }
         case "create":
         case "switch":
         case "accept": {
-          check(!c.managed || (op === "switch" && id === t), "团队账号仅可使用所属团队");
-          const target = op === "create" ? createTeam(c.id, text("name")) : id;
+          check(!c.managed || (op === "switch" && id === team), "团队账号仅可使用所属团队");
+          const target = op === "create" ? await createTeam(tx, c.id, text("name")) : id;
           if (op === "accept") {
-            const invite = one<{ role: number }>(
-              "SELECT role FROM invites WHERE team=? AND user=?",
-              target,
-              c.id,
-            );
+            const [invite] = await tx
+              .delete(s.invites)
+              .where(and(eq(s.invites.team, target), eq(s.invites.user, c.id)))
+              .returning();
             check(invite, "邀请不存在");
-            run("INSERT INTO members(team,user,role) VALUES(?,?,?)", target, c.id, invite.role);
-            run("DELETE FROM invites WHERE team=? AND user=?", target, c.id);
+            await tx.insert(s.members).values(invite);
           }
-          check(one("SELECT 1 FROM members WHERE team=? AND user=? AND disabled=0", target, c.id));
-          run("UPDATE sessions SET team=? WHERE token=?", target, token);
-          log(
+          const [m] = await tx
+            .select({ id: s.members.user })
+            .from(s.members)
+            .where(
+              and(eq(s.members.team, target), eq(s.members.user, c.id), eq(s.members.disabled, 0)),
+            );
+          check(m);
+          await tx.update(s.sessions).set({ team: target }).where(eq(s.sessions.token, token));
+          await log(
+            tx,
             target,
             c.login,
             op === "create" ? "创建团队" : op === "switch" ? "切换团队" : "接受邀请",
@@ -116,217 +130,71 @@ export async function POST(request: Request) {
           return "/profile?tab=teams";
         }
         case "rename":
-          run("UPDATE teams SET name=? WHERE id=?", text("name"), t);
-          audit(text("name"));
+          await tx
+            .update(s.teams)
+            .set({ name: text("name") })
+            .where(eq(s.teams.id, team));
+          await audit(text("name"));
           break;
-        case "addMember": {
-          const login = text("login");
-          check(/^[A-Za-z0-9_.-]{1,64}$/.test(login), "请输入有效的账号", "login");
-          check(
-            !one("SELECT 1 FROM users WHERE login=?", login),
-            "账号已存在，请更换账号或邀请已有用户",
-            "login",
-          );
-          const name = raw("name").trim() || login;
-          check(name.length <= 64, "显示名称最多 64 个字符", "name");
-          const r = role(Number(raw("role")), "role");
-          const { salt, hash } = newPassword();
-          const user = run(
-            "INSERT INTO users(login,name,salt,hash) VALUES(?,?,?,?)",
-            login,
-            name,
-            salt,
-            hash,
-          );
-          run("INSERT INTO members(team,user,role,managed) VALUES(?,?,?,1)", t, user, r.id);
-          audit(login + " · " + r.name);
-          break;
-        }
-        case "invite": {
-          const u = one<User>("SELECT * FROM users WHERE login=?", text("login"));
-          check(u, "请先让对方注册账号", "login");
-          check(
-            !one("SELECT 1 FROM members WHERE user=? AND managed=1", u.id),
-            "团队账号不能接受邀请",
-            "login",
-          );
-          check(
-            !one("SELECT 1 FROM members WHERE team=? AND user=?", t, u.id),
-            "该账号已经加入团队",
-            "login",
-          );
-          const r = role(Number(raw("role")), "role");
-          check(
-            !one("SELECT 1 FROM invites WHERE team=? AND user=?", t, u.id),
-            "已向该账号发出邀请",
-            "login",
-          );
-          run("INSERT INTO invites VALUES(?,?,?)", t, u.id, r.id);
-          audit(u.login + " · " + r.name);
-          break;
-        }
-        case "editMember":
-        case "assign":
-        case "resetPassword":
-        case "unbindAuthenticator":
-        case "memberStatus":
-        case "remove": {
-          const m = one<{
-            login: string;
-            name: string;
-            display_name: string | null;
-            role: number;
-            managed: number;
-            disabled: number;
-          }>(
-            "SELECT u.login,u.name,m.display_name,m.role,m.managed,m.disabled FROM members m JOIN users u ON m.user=u.id WHERE m.team=? AND m.user=?",
-            t,
-            id,
-          );
-          check(m && id !== c.id && id !== c.owner);
-          const currentRole = role(m.role);
-          if (m.managed || op === "editMember" || op === "assign") {
-            check(raw("memberLogin") === m.login, "成员已变更，请刷新页面后重试");
-          }
-          if (m.managed) {
-            check(
-              !one("SELECT 1 FROM members WHERE user=? AND team<>?", id, t),
-              "该账号还属于其他团队",
-            );
-          }
-          if (op === "editMember" || op === "assign") {
-            const currentName = m.display_name ?? m.name;
-            const name = op === "editMember" ? text("name") : currentName;
-            check(
-              raw("originalName") === currentName && Number(raw("originalRole")) === m.role,
-              "成员资料已变更，请刷新页面后重新编辑",
-            );
-            const nextRole = f.has("role") ? Number(raw("role")) : m.role;
-            const changes = [m.login];
-            if (nextRole !== m.role) {
-              check(can(c, "assign"), "没有分配角色权限");
-              const r = role(nextRole, "role");
-              run("UPDATE members SET role=? WHERE team=? AND user=?", r.id, t, id);
-              changes.push(currentRole.name + " → " + r.name);
-            }
-            if (name !== currentName) {
-              if (m.managed) run("UPDATE users SET name=? WHERE id=?", name, id);
-              else
-                run(
-                  "UPDATE members SET display_name=? WHERE team=? AND user=?",
-                  name === m.name ? null : name,
-                  t,
-                  id,
-                );
-              changes.push(currentName + " → " + name);
-            }
-            if (changes.length > 1)
-              audit(changes.join(" · "), op === "assign" ? actions.assign : "编辑成员");
-          } else if (op === "resetPassword") {
-            check(m.managed, "受邀账号的密码只能由本人修改");
-            const { salt, hash } = newPassword();
-            run("UPDATE users SET salt=?,hash=? WHERE id=?", salt, hash, id);
-            run("DELETE FROM sessions WHERE user=?", id);
-            run("DELETE FROM totp_challenges WHERE user=?", id);
-            audit(m.login);
-          } else if (op === "unbindAuthenticator") {
-            check(m.managed, "受邀账号的验证器只能由本人解绑");
-            // The factor owns the recovery codes and pending login challenges (ON DELETE CASCADE).
-            check(
-              one("DELETE FROM totp_factors WHERE user=? RETURNING user", id),
-              "该成员未绑定 Google Authenticator，请刷新页面",
-            );
-            run("DELETE FROM sessions WHERE user=?", id);
-            audit(m.login);
-          } else if (op === "memberStatus") {
-            const value = raw("disabled");
-            check(value === "0" || value === "1", "请选择成员状态");
-            const disabled = Number(value);
-            check(m.disabled !== disabled, "状态已变更，请刷新页面");
-            run("UPDATE members SET disabled=? WHERE team=? AND user=?", disabled, t, id);
-            if (disabled) {
-              run("DELETE FROM sessions WHERE team=? AND user=?", t, id);
-              if (m.managed) run("DELETE FROM totp_challenges WHERE user=?", id);
-            }
-            audit(m.login, disabled ? "禁用成员" : "启用成员");
-          } else if (op === "remove") {
-            if (m.managed) check(raw("deleteAccount") === "yes", "请确认移除团队专用账号");
-            run("DELETE FROM members WHERE team=? AND user=?", t, id);
-            if (m.managed) run("DELETE FROM users WHERE id=?", id);
-            audit(m.login);
-          }
-          break;
-        }
         case "role": {
-          const perms = f.getAll("permissions").map(String);
-          check(perms.every((p) => grants.has(p) && can(c, p)));
-          check(text("name") !== "所有者", "该角色名已保留", "name");
+          const permissions = [...new Set(f.getAll("permissions").map(String))];
+          check(permissions.every((p) => grants.has(p) && can(c, p)));
+          const name = text("name");
+          check(name !== "所有者", "该角色名已保留", "name");
           if (id) {
-            const previous = role(id);
-            if (one("SELECT 1 FROM role_presets WHERE role=?", id))
-              check(previous.name === text("name"), "内置角色不可改名", "name");
+            const previous = await permittedRole(tx, c, id);
+            const [preset] = await tx.select().from(s.presets).where(eq(s.presets.role, id));
+            if (preset) check(previous.name === name, "内置角色不可改名", "name");
             check(id !== c.role, "不可修改自己的角色");
-            run(
-              "UPDATE roles SET name=?,permissions=? WHERE team=? AND id=?",
-              text("name"),
-              JSON.stringify(perms),
-              t,
-              id,
-            );
-          } else {
-            run(
-              "INSERT INTO roles(team,name,permissions) VALUES(?,?,?)",
-              t,
-              text("name"),
-              JSON.stringify(perms),
-            );
-          }
-          audit(text("name") + " · " + perms.join(", "));
+            await tx
+              .update(s.roles)
+              .set({ name, permissions })
+              .where(and(eq(s.roles.team, team), eq(s.roles.id, id)));
+          } else await tx.insert(s.roles).values({ name, permissions, team });
+          await audit(name + " · " + permissions.join(", "));
           break;
         }
-        case "resetMenus": {
+        case "resetMenus":
           check(can(c, "menus") && can(c, "menu"));
-          run("DELETE FROM menus WHERE team=?", t);
-          seedMenus(t);
-          audit("已恢复名称、分组、顺序和显隐", "恢复默认菜单");
+          await tx.delete(s.menus).where(eq(s.menus.team, team));
+          await seedMenus(tx, team);
+          await audit("已恢复名称、分组、顺序和显隐", "恢复默认菜单");
           break;
-        }
         case "reorder": {
           check(can(c, "menus") && can(c, "menu"));
-          const current = menus(t);
+          const current = await menus(team, tx);
           check(
             raw("before") === JSON.stringify(current.map((m) => [m.key, m.section, m.position])),
-            "菜单已变更，请刷新后重试",
+            "菜单顺序已变更，请刷新页面后重试",
           );
           const keys = f.getAll("keys").map(String);
           const names = new Map(current.map((m) => [m.key, m.title]));
           check(
             keys.length === current.length &&
-              new Set(keys).size === current.length &&
+              new Set(keys).size === keys.length &&
               keys.every((k) => names.has(k)),
             "菜单顺序无效",
           );
-          keys.forEach((k, i) =>
-            run("UPDATE menus SET position=? WHERE team=? AND key=?", (i + 1) * 10, t, k),
-          );
-          audit(keys.map((k) => names.get(k)).join(" → "), "调整菜单顺序");
+          for (const [i, key] of keys.entries())
+            await tx
+              .update(s.menus)
+              .set({ position: i + 1 })
+              .where(and(eq(s.menus.team, team), eq(s.menus.key, key)));
+          await audit(keys.map((k) => names.get(k)).join(" → "), "调整菜单顺序");
           break;
         }
         case "menu": {
-          check(one("SELECT 1 FROM menus WHERE team=? AND key=?", t, text("key")));
-          run(
-            "UPDATE menus SET title=?,section=?,visible=? WHERE team=? AND key=?",
-            text("title"),
-            text("section"),
-            +f.has("visible"),
-            t,
-            text("key"),
-          );
-          audit(
-            [text("key"), text("section"), text("title"), f.has("visible") ? "显示" : "隐藏"].join(
-              " · ",
-            ),
-          );
+          const key = text("key"),
+            title = text("title"),
+            section = text("section"),
+            visible = Number(f.has("visible"));
+          const updated = await tx
+            .update(s.menus)
+            .set({ title, section, visible })
+            .where(and(eq(s.menus.team, team), eq(s.menus.key, key)))
+            .returning();
+          check(updated.length);
+          await audit([key, section, title, visible ? "显示" : "隐藏"].join(" · "));
           break;
         }
         default:
@@ -337,8 +205,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ redirect: result });
   } catch (e) {
     if (e instanceof Invalid) return error(e.message, 403, e.field);
-    if (String(e).includes("UNIQUE"))
-      return error("名称已存在", 409, op === "role" ? "name" : undefined);
+    if (pgCode(e) === "23505") return error("名称已存在", 409, op === "role" ? "name" : "login");
+    if (["40001", "40P01", "23503"].includes(pgCode(e) ?? ""))
+      return error("数据已变更，请刷新后重试", 409);
     throw e;
   }
 }

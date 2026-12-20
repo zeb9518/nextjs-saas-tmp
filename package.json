@@ -13,7 +13,16 @@
     "lint": "cd apps/web && npm run lint",
     "typecheck": "cd apps/web && npm run typecheck",
     "format": "cd apps/web && npm run format",
-    "test:saas": "cd apps/web && npm run build && node scripts/saas-test.cjs"
+    "test:saas": "cd apps/web && npm run build && node scripts/saas-test.cjs",
+    "db:setup": "node scripts/setup-env.mjs && docker compose up -d --wait && npm run db:migrate",
+    "db:migrate": "npm --prefix apps/web run db:migrate",
+    "db:generate": "npm --prefix apps/web run db:generate",
+    "db:import": "npm --prefix apps/web run db:import --",
+    "db:seed": "npm --prefix apps/web run db:seed",
+    "db:stop": "docker compose stop",
+    "test:perf": "cd apps/web && npm run build && node scripts/benchmark.cjs",
+    "test:migration": "cd apps/web && node scripts/migration-test.cjs",
+    "test:cache": "npm --prefix apps/web run test:cache"
   },
   "overrides": {
     "@types/react": "19.3.0",

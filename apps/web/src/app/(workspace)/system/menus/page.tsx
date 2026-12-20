@@ -3,7 +3,7 @@ import { guard, menus, can } from "@/server/workspace";
 import { MenuBoard } from "@/features/menus/menu-board";
 export default async function MenuPage() {
   const c = await guard("menus");
-  const items = menus(c.team);
+  const items = await menus(c.team);
   return (
     <Page
       title="菜单管理"

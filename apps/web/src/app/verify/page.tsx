@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 
 export default async function Verify() {
   const token = (await cookies()).get(challengeCookie)?.value;
-  if (!token || !challengeUser(token)) redirect("/?error=expired");
+  if (!token || !(await challengeUser(token))) redirect("/?error=expired");
   return (
     <AuthLayout>
       <div className="mb-5 space-y-2 sm:mb-8">
