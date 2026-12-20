@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
+import { FieldInput } from "@/components/validated-form";
 import { WorkForm, WorkSubmit } from "@/components/work-form";
 
 type Permission = { key: string; label: string; allowed: boolean };
@@ -32,7 +32,7 @@ export function RoleEditor({ trigger, ...props }: Props & { trigger: ReactNode }
   return (
     <Dialog>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-clip p-0 sm:max-w-xl">
         <RoleForm {...props} />
       </DialogContent>
     </Dialog>
@@ -112,7 +112,7 @@ function RoleForm({ team, role, editable, pages, selected }: Props) {
   }
   return (
     <>
-      <DialogHeader className="shrink-0 flex-row items-center gap-3 border-b px-5 py-4 pe-10 text-start sm:px-6">
+      <DialogHeader className="shrink-0 flex-row items-center gap-3 border-b px-4 py-3 pe-10 text-start sm:px-6 sm:py-4">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted">
           <ShieldCheck className="size-5" />
         </span>
@@ -120,7 +120,7 @@ function RoleForm({ team, role, editable, pages, selected }: Props) {
           <DialogTitle className="leading-6">
             {role ? (editable ? "编辑角色权限" : "查看角色权限") : "创建角色"}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="max-sm:sr-only">
             {!editable
               ? "当前角色权限仅供查看。"
               : role
@@ -142,10 +142,11 @@ function RoleForm({ team, role, editable, pages, selected }: Props) {
             <Label htmlFor="role-name" className="shrink-0">
               角色名称
             </Label>
-            <Input
+            <FieldInput
               id="role-name"
               tabIndex={role?.builtin || !editable ? -1 : undefined}
               name="name"
+              data-required="请输入角色名称"
               placeholder="请输入角色名称"
               defaultValue={role?.name}
               required

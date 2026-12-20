@@ -39,6 +39,7 @@ const icons: Record<string, typeof File> = {
 };
 type Props = {
   teams: { name: string; id: number }[];
+  managed: boolean;
   teamId: number;
   role: string;
   login: string;
@@ -47,13 +48,13 @@ type Props = {
   defaultOpen: boolean;
   children: React.ReactNode;
 };
-function Shell({ teams, teamId, role, login, name, groups, children }: Props) {
+function Shell({ teams, teamId, managed, role, login, name, groups, children }: Props) {
   const { collapsible, variant } = useLayout();
   return (
     <>
       <Sidebar collapsible={collapsible} variant={variant}>
         <SidebarHeader>
-          <TeamSwitcher teams={teams} teamId={teamId} role={role} />
+          <TeamSwitcher teams={teams} teamId={teamId} role={role} managed={managed} />
         </SidebarHeader>
         <SidebarContent>
           {groups.map((g) => (

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { logout } from "@/app/auth";
-import { ChevronsUpDown, LogOut, BadgeCheck } from "lucide-react";
+import { ChevronsUpDown, LogOut, BadgeCheck, ShieldCheck } from "lucide-react";
 import { Button } from "../ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -72,6 +72,12 @@ export function NavUser({
           <Link href="/profile">
             <BadgeCheck />
             个人中心
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/profile?tab=security">
+            <ShieldCheck />
+            账号安全
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void logout()}>

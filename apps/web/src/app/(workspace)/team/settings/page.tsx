@@ -2,7 +2,7 @@ import { can, guard } from "@/server/workspace";
 import { Page } from "@/components/manage";
 import { WorkForm, WorkSubmit } from "@/components/work-form";
 import { ContentSection } from "@/features/settings/components/content-section";
-import { Input } from "@/components/ui/input";
+import { FieldInput } from "@/components/validated-form";
 import { Label } from "@/components/ui/label";
 export default async function Settings() {
   const title = "团队设置",
@@ -15,8 +15,9 @@ export default async function Settings() {
         <WorkForm team={t} op="rename" className="space-y-6">
           <Label className="grid gap-2">
             团队名称
-            <Input
+            <FieldInput
               name="name"
+              data-required="请输入团队名称"
               disabled={!can(c, "rename")}
               defaultValue={c.teamName}
               maxLength={64}

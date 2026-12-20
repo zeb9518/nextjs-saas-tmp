@@ -30,17 +30,17 @@ export function RoleGrid({ items }: { items: RoleCard[] }) {
     );
   return (
     <>
-      <div className="my-4 flex items-end justify-between sm:my-0 sm:items-center">
-        <div className="flex flex-col gap-4 sm:my-4 sm:flex-row">
+      <div className="my-3 flex items-center justify-between gap-2 sm:my-4">
+        <div className="flex min-w-0 flex-1 gap-2 sm:gap-4">
           <Input
             aria-label="搜索角色"
             placeholder="筛选角色…"
-            className="h-9 w-40 lg:w-62.5"
+            className="h-9 min-w-0 sm:w-40 lg:w-62.5"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           <Select value={type} onValueChange={setType}>
-            <SelectTrigger aria-label="权限类型" className="w-36">
+            <SelectTrigger aria-label="权限类型" className="w-28 shrink-0 px-2 sm:w-36 sm:px-3">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -51,7 +51,7 @@ export function RoleGrid({ items }: { items: RoleCard[] }) {
           </Select>
         </div>
         <Select value={sort} onValueChange={setSort}>
-          <SelectTrigger aria-label="排序" className="w-16">
+          <SelectTrigger aria-label="排序" className="w-12 shrink-0 gap-1 px-1.5 sm:w-16 sm:px-3">
             <SelectValue>
               <SlidersHorizontal size={18} />
             </SelectValue>

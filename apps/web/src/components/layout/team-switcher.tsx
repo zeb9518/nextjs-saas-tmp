@@ -23,10 +23,12 @@ export function TeamSwitcher({
   teams,
   teamId,
   role,
+  managed,
 }: {
   teams: { id: number; name: string }[];
   teamId: number;
   role: string;
+  managed: boolean;
 }) {
   const { isMobile } = useSidebar();
   const activeTeam = teams.find((t) => t.id === teamId)!;
@@ -89,15 +91,19 @@ export function TeamSwitcher({
                 )}
               </DropdownMenuItem>
             ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link className="gap-2 p-2" href="/profile?tab=teams">
-                <div className="flex size-6 items-center justify-center rounded-md border bg-background">
-                  <Plus className="size-4" />
-                </div>
-                <div className="font-medium text-muted-foreground">创建团队</div>
-              </Link>
-            </DropdownMenuItem>
+            {!managed && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link className="gap-2 p-2" href="/profile?tab=teams">
+                    <div className="flex size-6 items-center justify-center rounded-md border bg-background">
+                      <Plus className="size-4" />
+                    </div>
+                    <div className="font-medium text-muted-foreground">创建团队</div>
+                  </Link>
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

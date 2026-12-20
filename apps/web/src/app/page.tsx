@@ -3,34 +3,43 @@ import { redirect } from "next/navigation";
 import { AuthLayout } from "@/features/auth/auth-layout";
 import { PasswordField, SubmitButton } from "@/features/auth/credentials";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
+import { FieldInput, ValidatedForm } from "@/components/validated-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { CircleAlert } from "lucide-react";
-import { login, currentUser } from "./auth";
+import { landingPage, sessionKey } from "@/server/workspace";
+import { login } from "./auth";
 
 export default async function Home({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string; register?: string }>;
 }) {
-  if (await currentUser()) redirect("/dashboard");
+  const destination = landingPage(await sessionKey());
+  if (destination) redirect(destination);
   const { register, error } = await searchParams;
   const signup = !!register;
   return (
     <AuthLayout>
-      <div className="mb-8 space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">{signup ? "创建账号" : "欢迎回来"}</h1>
+      <div className="mb-5 space-y-1 sm:mb-8 sm:space-y-2">
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          {signup ? "创建账号" : "欢迎回来"}
+        </h1>
         <p className="text-muted-foreground">
           {signup ? "注册后将自动创建你的团队。" : "登录 Next Emp，进入团队工作空间。"}
         </p>
       </div>
-      <form key={signup ? "register" : "login"} action={login} className="grid gap-6">
+      <ValidatedForm
+        key={signup ? "register" : "login"}
+        save={login}
+        className="grid gap-4 sm:gap-6"
+      >
         <input type="hidden" name="mode" value={signup ? "register" : "login"} />
-        <div className="grid gap-2.5">
+        <div className="grid gap-2.5 has-[[aria-invalid=true]]:[&>p]:hidden">
           <Label htmlFor="user">账号</Label>
-          <Input
+          <FieldInput
             id="user"
             name="user"
+            data-required="请输入账号"
             className="h-11"
             placeholder="请输入账号"
             autoComplete="username"
@@ -45,16 +54,14 @@ export default async function Home({
           )}
         </div>
         <PasswordField signup={signup} />
-        {error && (
+        {error === "expired" && (
           <Alert variant="destructive">
             <CircleAlert />
-            <AlertDescription>
-              {signup ? "账号已存在或格式不正确，请检查账号和密码。" : "账号或密码错误，请重试。"}
-            </AlertDescription>
+            <AlertDescription>二次验证已过期，请重新登录。</AlertDescription>
           </Alert>
         )}
         <SubmitButton signup={signup} />
-      </form>
+      </ValidatedForm>
       <p className="mt-6 text-center text-sm text-muted-foreground">
         {signup ? "已有账号？" : "还没有账号？"}
         <Link

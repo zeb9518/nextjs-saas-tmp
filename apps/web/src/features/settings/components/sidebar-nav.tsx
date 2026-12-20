@@ -29,9 +29,9 @@ export function SidebarNav({ className, items, selected, ...props }: SidebarNavP
   const handleSelect = (href: string) => router.push(href);
   return (
     <>
-      <div className="p-1 md:hidden">
+      <div className="md:hidden">
         <Select value={val} onValueChange={handleSelect}>
-          <SelectTrigger aria-label="选择设置" className="w-full sm:w-48">
+          <SelectTrigger aria-label="选择设置" className="min-w-36">
             <SelectValue placeholder="选择设置" aria-label="选择设置" />
           </SelectTrigger>
           <SelectContent>
@@ -50,7 +50,7 @@ export function SidebarNav({ className, items, selected, ...props }: SidebarNavP
       <ScrollArea
         orientation="horizontal"
         type="always"
-        className="hidden w-full min-w-40 bg-background px-1 py-2 md:block"
+        className="hidden w-full min-w-40 bg-background px-1 md:block"
       >
         <nav
           className={cn("flex space-x-2 py-1 lg:flex-col lg:space-y-1 lg:space-x-0", className)}
@@ -63,10 +63,8 @@ export function SidebarNav({ className, items, selected, ...props }: SidebarNavP
               aria-current={pathname === item.href ? "page" : undefined}
               className={cn(
                 buttonVariants({ variant: "ghost" }),
-                pathname === item.href
-                  ? "bg-muted hover:bg-accent"
-                  : "hover:bg-accent hover:underline",
-                "justify-start",
+                pathname === item.href ? "bg-muted hover:bg-accent" : "hover:bg-accent",
+                "justify-start no-underline hover:no-underline",
               )}
             >
               <span className="me-2">{item.icon}</span>

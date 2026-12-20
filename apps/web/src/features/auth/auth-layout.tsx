@@ -13,7 +13,7 @@ export function AuthLayout({ children }: { children: React.ReactNode }) {
         </div>
         <ThemeSwitch />
       </header>
-      <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12 sm:pb-20">
+      <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-5 sm:py-12 sm:pb-20">
         {children}
       </div>
     </main>

@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/alert-dialog";
 
 import { toast } from "sonner";
+import { useFormStatus } from "react-dom";
+import { ValidatedForm } from "@/components/validated-form";
 import { createContext, useContext, useEffect, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,7 +24,8 @@ export function WorkSubmit({
   className,
   ...props
 }: Omit<React.ComponentProps<typeof Button>, "type" | "asChild">) {
-  const pending = useContext(Saving);
+  const saving = useContext(Saving);
+  const pending = useFormStatus().pending || saving;
   return (
     <Button
       {...props}
@@ -52,6 +55,8 @@ export function WorkForm({
   confirmText,
   confirmDescription,
   confirmLabel,
+  onSaved,
+  onSaving,
 }: {
   team: number;
   op: string;
@@ -61,6 +66,8 @@ export function WorkForm({
   confirmText?: string;
   confirmDescription?: string;
   confirmLabel?: string;
+  onSaved?: (data: FormData) => void;
+  onSaving?: (saving: boolean) => void;
 }) {
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
@@ -69,12 +76,19 @@ export function WorkForm({
     setConfirmation(null);
     setMessage("");
     setPending(true);
+    onSaving?.(true);
     try {
       const res = await fetch("/api/workspace", { method: "POST", body: data });
       const result = await res.json();
       if (!res.ok) {
-        setMessage(result.error);
         setPending(false);
+        if (result.field) return { error: result.error as string, field: result.field as string };
+        setMessage(result.error);
+        return;
+      }
+      if (onSaved) {
+        setPending(false);
+        onSaved(data);
         return;
       }
       sessionStorage.setItem("emp-saved", "1");
@@ -83,19 +97,17 @@ export function WorkForm({
     } catch {
       setMessage("保存失败，请刷新后重试");
       setPending(false);
+    } finally {
+      onSaving?.(false);
     }
   }
   return (
-    <form
-      method="post"
-      action="/api/workspace"
+    <ValidatedForm
       className={className}
-      onSubmit={(e) => {
-        e.preventDefault();
+      save={async (data) => {
         if (pending) return;
-        const data = new FormData(e.currentTarget);
         if (confirmText) setConfirmation(data);
-        else void save(data);
+        else return save(data);
       }}
     >
       {confirmText && (
@@ -133,7 +145,7 @@ export function WorkForm({
           {message}
         </p>
       )}
-    </form>
+    </ValidatedForm>
   );
 }
 export function SavedNotice() {

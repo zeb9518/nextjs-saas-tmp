@@ -10,7 +10,7 @@ import {
   DialogClose,
 } from "@/components/ui/dialog";
 import { WorkForm, WorkSubmit } from "./work-form";
-import { Main } from "./layout/main";
+import { Main, PageHeading } from "./layout/main";
 import { Table, TableHeader, TableRow, TableHead, TableBody } from "./ui/table";
 import type { ReactNode } from "react";
 export function Page({
@@ -29,13 +29,14 @@ export function Page({
   return (
     <Main
       fixed={fixed}
-      className={fixed ? "min-w-0" : "flex min-w-0 flex-1 flex-col gap-4 sm:gap-6"}
+      className={
+        fixed
+          ? "min-w-0"
+          : "flex min-w-0 flex-1 flex-col gap-3 lg:gap-6 [@media(max-height:760px)]:gap-3"
+      }
     >
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight md:text-3xl">{title}</h1>
-          <p className="text-muted-foreground">{desc}</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <PageHeading title={title} desc={desc} />
         {action}
       </div>
       {children}
@@ -57,13 +58,13 @@ export function DataTable({
         <TableHeader>
           <TableRow>
             {headers.map((h) => (
-              <TableHead key={h} className="px-4 last:text-end">
+              <TableHead key={h} className="px-2 last:text-end sm:px-4">
                 {h}
               </TableHead>
             ))}
           </TableRow>
         </TableHeader>
-        <TableBody className="[&_td]:px-4 [&_td]:py-3 [&_td:last-child]:text-end">
+        <TableBody className="[&_td]:px-2 sm:[&_td]:px-4 [&_td]:py-3 [&_td:last-child]:text-end">
           {children}
         </TableBody>
       </Table>
@@ -92,14 +93,14 @@ export function Editor({
   return (
     <Dialog>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90svh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto max-sm:p-4">
+        <DialogHeader className="text-start">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{desc}</DialogDescription>
         </DialogHeader>
-        <WorkForm team={team} id={id} op={op} className="grid gap-5">
+        <WorkForm team={team} id={id} op={op} className="grid gap-4 sm:gap-5">
           {children}
-          <DialogFooter>
+          <DialogFooter className="flex-row justify-end">
             <DialogClose asChild>
               <Button type="button" variant="outline">
                 {save ? "取消" : "关闭"}

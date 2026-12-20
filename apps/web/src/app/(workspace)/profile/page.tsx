@@ -1,14 +1,17 @@
+import { Input } from "@/components/ui/input";
 import { UserCog, KeyRound, Users, Mail } from "lucide-react";
-import { Main } from "@/components/layout/main";
+import { Main, PageHeading } from "@/components/layout/main";
 import { ContentSection } from "@/features/settings/components/content-section";
+import { Authenticator } from "@/features/settings/components/authenticator";
 import { SidebarNav } from "@/features/settings/components/sidebar-nav";
 import { Separator } from "@/components/ui/separator";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 import { Label } from "@/components/ui/label";
 import { guard, rows, teams, type Team } from "@/server/workspace";
+import { hasAuthenticator } from "@/server/totp";
 import { WorkForm, WorkSubmit } from "@/components/work-form";
-import { Input } from "@/components/ui/input";
+import { FieldInput } from "@/components/validated-form";
 
 export default async function Profile({
   searchParams,
@@ -34,24 +37,30 @@ export default async function Profile({
   ];
   const selected = items.find((i) => i.href === "/profile?tab=" + tab) ?? items[0];
   return (
-    <Main fixed>
-      <div className="space-y-0.5">
-        <h1 className="text-2xl font-bold tracking-tight md:text-3xl">个人中心</h1>
-        <p className="text-muted-foreground">管理个人资料、账号安全与团队邀请。</p>
-      </div>
+    <Main
+      fixed
+      className="max-md:grid max-md:grid-cols-[1fr_auto] max-md:grid-rows-[auto_auto_minmax(0,1fr)]"
+    >
+      <PageHeading title="个人中心" desc="管理个人资料、账号安全与团队邀请。" />
       {denied && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="col-span-2 row-start-2 mt-2">
           <AlertDescription>当前角色无权访问该页面，请联系团队所有者。</AlertDescription>
         </Alert>
       )}
-      <Separator className="my-4 lg:my-6" />
-      <div className="flex flex-1 flex-col space-y-2 overflow-hidden lg:flex-row lg:space-y-0 lg:space-x-12">
-        <aside className="top-0 lg:sticky lg:w-1/5">
+      <Separator className="my-2 hidden md:block lg:my-6 [@media(max-height:760px)]:my-2" />
+      <div className="contents flex-1 flex-col overflow-hidden md:flex lg:flex-row lg:gap-12">
+        <aside className="col-start-2 row-start-1 lg:w-1/5">
           <SidebarNav selected={selected.href} items={items} />
         </aside>
-        <div className="flex w-full min-w-0 overflow-y-hidden p-1" key={selected.href}>
+        <div
+          className="col-span-2 row-start-3 mt-3 flex w-full min-w-0 overflow-y-hidden py-1 md:mt-0 md:px-1"
+          key={selected.href}
+        >
           {tab === "teams" ? (
-            <ContentSection title="我的团队" desc="切换工作空间，或创建一个独立团队。">
+            <ContentSection
+              title="我的团队"
+              desc={c.managed ? "当前账号由所属团队管理。" : "切换工作空间，或创建一个独立团队。"}
+            >
               <div className="space-y-5">
                 {teams(c.id).map((t) => (
                   <WorkForm
@@ -69,10 +78,23 @@ export default async function Profile({
                     )}
                   </WorkForm>
                 ))}
-                <WorkForm team={c.team} op="create" className="flex gap-2 border-t pt-5">
-                  <Input required name="name" placeholder="新团队名称" maxLength={64} />
-                  <WorkSubmit>创建团队</WorkSubmit>
-                </WorkForm>
+                {!c.managed && (
+                  <WorkForm
+                    team={c.team}
+                    op="create"
+                    className="flex items-start gap-2 border-t pt-5"
+                  >
+                    <FieldInput
+                      required
+                      aria-label="新团队名称"
+                      data-required="请输入新团队名称"
+                      name="name"
+                      placeholder="新团队名称"
+                      maxLength={64}
+                    />
+                    <WorkSubmit>创建团队</WorkSubmit>
+                  </WorkForm>
+                )}
               </div>
             </ContentSection>
           ) : tab === "invites" ? (
@@ -96,41 +118,63 @@ export default async function Profile({
               </div>
             </ContentSection>
           ) : tab === "security" ? (
-            <ContentSection title="账号安全" desc="更新密码后，其他设备的登录会话将失效。">
-              <WorkForm team={c.team} op="password" className="space-y-8">
-                <Label className="grid gap-2">
-                  当前密码
-                  <Input type="password" autoComplete="current-password" name="old" required />
-                </Label>
-                <Label className="grid gap-2">
-                  新密码
-                  <Input
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="至少 12 个字符"
-                    minLength={12}
-                    maxLength={256}
-                    name="password"
-                    required
-                  />
-                </Label>
-                <WorkSubmit>更新密码</WorkSubmit>
-              </WorkForm>
+            <ContentSection title="账号安全" desc="更改二次验证或密码后，其他设备需要重新登录。">
+              <div>
+                <Authenticator enabled={hasAuthenticator(c.id)} />
+                <Separator className="my-5" />
+                <WorkForm team={c.team} op="password" className="space-y-4">
+                  <h4 className="flex items-center gap-2 font-medium">
+                    <KeyRound className="size-4" aria-hidden />
+                    修改密码
+                  </h4>
+                  <Label className="grid gap-2">
+                    当前密码
+                    <FieldInput
+                      type="password"
+                      autoComplete="current-password"
+                      name="old"
+                      data-required="请输入当前密码"
+                      required
+                    />
+                  </Label>
+                  <Label className="grid gap-2">
+                    新密码
+                    <FieldInput
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="至少 12 个字符"
+                      minLength={12}
+                      maxLength={256}
+                      name="password"
+                      data-required="请输入新密码"
+                      required
+                    />
+                  </Label>
+                  <WorkSubmit>更新密码</WorkSubmit>
+                </WorkForm>
+              </div>
             </ContentSection>
           ) : (
             <ContentSection title="个人资料" desc="更新你的显示名称，查看登录账号和当前团队。">
-              <WorkForm team={c.team} op="profile" className="space-y-8">
+              <WorkForm
+                team={c.team}
+                op="profile"
+                className="space-y-4 lg:space-y-8 [@media(max-height:760px)]:space-y-4"
+              >
                 <div className="grid gap-2">
                   <Label htmlFor="display-name">显示名称</Label>
-                  <Input
+                  <FieldInput
                     id="display-name"
+                    data-required="请输入显示名称"
                     name="name"
                     required
                     maxLength={64}
                     defaultValue={c.name}
                   />
-                  <p className="text-sm text-muted-foreground">
-                    团队成员将在成员列表中看到这个名称。
+                  <p className="wrap-anywhere text-sm text-muted-foreground">
+                    {c.memberName
+                      ? `你在当前团队的姓名为「${c.memberName}」，由团队单独设置。`
+                      : "团队成员将在成员列表中看到这个名称。"}
                   </p>
                 </div>
                 <div className="grid gap-2">

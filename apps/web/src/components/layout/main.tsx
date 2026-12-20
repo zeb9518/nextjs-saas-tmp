@@ -11,7 +11,7 @@ export function Main({ fixed, className, fluid, ...props }: MainProps) {
     <main
       data-layout={fixed ? "fixed" : "auto"}
       className={cn(
-        "px-4 py-6",
+        "min-h-0 px-4 py-3 lg:py-6 [@media(max-height:760px)]:py-3",
 
         // If layout is fixed, make the main container flex and grow
         fixed && "flex grow flex-col overflow-hidden",
@@ -22,5 +22,18 @@ export function Main({ fixed, className, fluid, ...props }: MainProps) {
       )}
       {...props}
     />
+  );
+}
+
+export function PageHeading({ title, desc }: { title: string; desc: string }) {
+  return (
+    <div className="min-w-0 self-center md:self-auto">
+      <h1 className="text-lg font-semibold tracking-tight md:text-xl lg:text-3xl lg:font-bold [@media(max-height:760px)]:text-xl">
+        {title}
+      </h1>
+      <p className="sr-only text-muted-foreground lg:not-sr-only [@media(max-height:760px)]:sr-only">
+        {desc}
+      </p>
+    </div>
   );
 }

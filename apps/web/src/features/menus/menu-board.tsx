@@ -38,7 +38,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { FieldInput } from "@/components/validated-form";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -195,7 +195,7 @@ export function MenuBoard({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="me-auto text-sm text-muted-foreground">
+        <span className="me-auto text-xs text-muted-foreground sm:text-sm">
           {sections.length} 个分组 · {rows.length} 个菜单
         </span>
         {editable && (
@@ -206,14 +206,23 @@ export function MenuBoard({
             confirmDescription="当前团队的菜单名称、分组、顺序和显隐将恢复为初始设置。此操作无法撤销，角色权限不变。"
             confirmLabel="确认恢复"
           >
-            <WorkSubmit disabled={pending} variant="outline" size="sm">
-              <RotateCcw />
+            <WorkSubmit disabled={pending} variant="outline" size="sm" className="max-sm:px-2">
+              <RotateCcw className="hidden sm:block" />
               恢复默认设置
             </WorkSubmit>
           </WorkForm>
         )}
-        <Button variant="outline" size="sm" onClick={() => setClosed(allClosed ? [] : sections)}>
-          {allClosed ? <ChevronsUpDown /> : <ChevronsDownUp />}
+        <Button
+          variant="outline"
+          size="sm"
+          className="max-sm:px-2"
+          onClick={() => setClosed(allClosed ? [] : sections)}
+        >
+          {allClosed ? (
+            <ChevronsUpDown className="hidden sm:block" />
+          ) : (
+            <ChevronsDownUp className="hidden sm:block" />
+          )}
           {allClosed ? "全部展开" : "全部收起"}
         </Button>
       </div>
@@ -331,8 +340,9 @@ export function MenuBoard({
                                           <input type="hidden" name="key" value={m.key} />
                                           <Label className="grid gap-2">
                                             菜单名称
-                                            <Input
+                                            <FieldInput
                                               name="title"
+                                              data-required="请输入菜单名称"
                                               required
                                               maxLength={64}
                                               defaultValue={m.title}
@@ -340,8 +350,9 @@ export function MenuBoard({
                                           </Label>
                                           <Label className="grid gap-2">
                                             所属分组
-                                            <Input
+                                            <FieldInput
                                               name="section"
+                                              data-required="请输入所属分组"
                                               required
                                               maxLength={64}
                                               defaultValue={m.section}
