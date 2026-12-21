@@ -1,4 +1,5 @@
 "use client";
+import { AccountScope } from "@/features/auth/active-account";
 import {
   LayoutDashboard,
   Users,
@@ -42,13 +43,14 @@ type Props = {
   managed: boolean;
   teamId: number;
   role: string;
+  accounts: { id: number; name: string; login: string }[];
   login: string;
   name: string;
   groups: Group[];
   defaultOpen: boolean;
   children: React.ReactNode;
 };
-function Shell({ teams, teamId, managed, role, login, name, groups, children }: Props) {
+function Shell({ teams, teamId, managed, role, accounts, login, name, groups, children }: Props) {
   const { collapsible, variant } = useLayout();
   return (
     <>
@@ -70,7 +72,7 @@ function Shell({ teams, teamId, managed, role, login, name, groups, children }: 
           ))}
         </SidebarContent>
         <SidebarFooter>
-          <NavUser name={name} login={login} />
+          <NavUser accounts={accounts} name={name} login={login} />
         </SidebarFooter>
         <SidebarRail />
       </Sidebar>
@@ -78,7 +80,7 @@ function Shell({ teams, teamId, managed, role, login, name, groups, children }: 
         <Header>
           <ThemeSwitch />
           <ConfigDrawer />
-          <NavUser name={name} login={login} header />
+          <NavUser accounts={accounts} name={name} login={login} header />
         </Header>
         {children}
       </SidebarInset>
@@ -88,10 +90,12 @@ function Shell({ teams, teamId, managed, role, login, name, groups, children }: 
 }
 export function Workspace(props: Props) {
   return (
-    <LayoutProvider>
-      <SidebarProvider defaultOpen={props.defaultOpen}>
-        <Shell {...props} />
-      </SidebarProvider>
-    </LayoutProvider>
+    <AccountScope login={props.login}>
+      <LayoutProvider>
+        <SidebarProvider defaultOpen={props.defaultOpen}>
+          <Shell {...props} />
+        </SidebarProvider>
+      </LayoutProvider>
+    </AccountScope>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspaceRequest } from "@/features/auth/active-account";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -82,6 +83,7 @@ export function WorkForm({
   onSaved?: (data: FormData) => void;
   onSaving?: (saving: boolean) => void;
 }) {
+  const send = useWorkspaceRequest();
   const router = useRouter();
   const close = useContext(CloseOnSave);
   const [revision, bump] = useState(0);
@@ -94,7 +96,7 @@ export function WorkForm({
     setPending(true);
     onSaving?.(true);
     try {
-      const res = await fetch("/api/workspace", { method: "POST", body: data });
+      const res = await send(data);
       const result = await res.json();
       if (!res.ok) {
         setPending(false);

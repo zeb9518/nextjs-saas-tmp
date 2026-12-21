@@ -1,6 +1,13 @@
 "use server";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import {
+  accountLimit,
+  browserTokens,
+  browserSessions,
+  setAccounts,
+  cookieOptions,
+} from "@/server/accounts";
 import { eq, sql } from "drizzle-orm";
 import { db, atomic, pgCode, type Tx } from "@/server/db";
 import { sessions, intros, challenges } from "@/server/db/schema";
@@ -26,13 +33,6 @@ import {
 } from "@/server/totp";
 
 const sessionTTL = 28800;
-const cookieOptions = {
-  httpOnly: true,
-  sameSite: "lax",
-  secure: process.env.NODE_ENV === "production",
-  path: "/",
-} as const;
-
 // Expiry is enforced on every read. Clean a bounded batch outside the login transaction.
 let cleanAfter = 0;
 async function pruneExpired() {
@@ -59,24 +59,27 @@ async function createSession(
   team: number,
   login: string,
   token: string,
-  old: string,
+  tokens: string[],
   recovered = false,
 ) {
   const session = digest(token);
-  await tx.delete(sessions).where(eq(sessions.token, old));
-  await tx
-    .insert(sessions)
-    .values({ token: session, user: id, team, expires: Date.now() + sessionTTL * 1000 });
+  const accounts = await browserSessions(tokens, tx);
+  const others = accounts.filter((a) => a.id !== id);
+  const expires = Date.now() + sessionTTL * 1000;
+  for (const a of accounts)
+    if (a.id === id) await tx.delete(sessions).where(eq(sessions.token, a.key));
+  await tx.insert(sessions).values({ token: session, user: id, team, expires });
   await tx
     .insert(intros)
     .values({ user: id, session })
     .onConflictDoNothing({ target: intros.user });
   await log(tx, team, login, recovered ? "使用恢复码登录" : "登录");
+  return { expires, others };
 }
-async function finishLogin(token: string) {
+async function finishLogin(token: string, result: Awaited<ReturnType<typeof createSession>>) {
   const jar = await cookies();
   jar.delete(challengeCookie);
-  jar.set("emp_session", token, { ...cookieOptions, maxAge: sessionTTL });
+  await setAccounts({ token, expires: result.expires }, result.others);
   redirect((await landingPage(digest(token))) ?? "/");
 }
 
@@ -88,7 +91,9 @@ export async function login(data: FormData) {
   if (!password || password.length > 256 || (signup && password.length < 12))
     return { field: "password", error: signup ? "密码长度应为 12 至 256 个字符" : "请输入密码" };
   const token = secret();
-  const old = await sessionKey();
+  const tokens = await browserTokens();
+  if (tokens.length >= accountLimit && (await browserSessions(tokens)).length >= accountLimit)
+    return { error: "已登录 10 个账号，请先退出一个账号。" };
   const jar = await cookies();
   const previous = digest(jar.get(challengeCookie)?.value ?? "");
 
@@ -105,7 +110,7 @@ export async function login(data: FormData) {
     // Check password version again after the expensive asynchronous work.
     const user = signup ? await register(tx, login, salt, hash) : await userByLogin(login, tx);
     if (!user || (!signup && (user.hash !== existing?.hash || user.id !== existing.id)))
-      return "failed";
+      return "failed" as const;
     const [team] = await availableTeams(user.id, tx).limit(1);
     if (!team) return "disabled";
     await tx.delete(challenges).where(eq(challenges.token, previous));
@@ -115,10 +120,9 @@ export async function login(data: FormData) {
         .values({ token: digest(token), user: user.id, expires: Date.now() + challengeTTL * 1000 });
       return "challenge";
     }
-    await createSession(tx, user.id, team.id, user.login, token, old);
-    return "ok";
+    return createSession(tx, user.id, team.id, user.login, token, tokens);
   }).catch((e) => {
-    if (signup && pgCode(e) === "23505") return "failed";
+    if (signup && pgCode(e) === "23505") return "failed" as const;
     throw e;
   });
   if (result === "disabled") return { field: "user", error: "账号已禁用，请联系团队管理员" };
@@ -127,12 +131,14 @@ export async function login(data: FormData) {
     jar.set(challengeCookie, token, { ...cookieOptions, maxAge: challengeTTL });
     redirect("/verify");
   }
-  await finishLogin(token);
+  await finishLogin(token, result);
 }
 
 export async function verifyLogin(data: FormData) {
   const challenge = (await cookies()).get(challengeCookie)?.value ?? "";
-  const old = await sessionKey();
+  const tokens = await browserTokens();
+  if (tokens.length >= accountLimit && (await browserSessions(tokens)).length >= accountLimit)
+    return { error: "已登录 10 个账号，请先退出一个账号。" };
   const token = secret();
   const code = String(data.get("code") ?? "").trim();
   const result = await atomic(async (tx) => {
@@ -143,10 +149,9 @@ export async function verifyLogin(data: FormData) {
     const outcome = await verifyFactor(tx, user.id, code);
     if (outcome !== "verified" && outcome !== "recovered") return outcome;
     await tx.delete(challenges).where(eq(challenges.token, digest(challenge)));
-    await createSession(tx, user.id, team.id, user.login, token, old, outcome === "recovered");
-    return "ok";
+    return createSession(tx, user.id, team.id, user.login, token, tokens, outcome === "recovered");
   });
-  if (result === "expired") redirect("/?error=expired");
+  if (result === "expired") redirect("/?add=1&error=expired");
   if (result === "locked") return { field: "code", error: "尝试次数过多，请 5 分钟后重新登录" };
   if (result === "invalid")
     return {
@@ -156,9 +161,33 @@ export async function verifyLogin(data: FormData) {
           ? "验证码无效或已使用，请等待下一组验证码"
           : "恢复码无效或已使用，请换一组",
     };
-  await finishLogin(token);
+  await finishLogin(token, result);
 }
 
+export async function switchAccount(id: number) {
+  const tokens = await browserTokens();
+  const result = await atomic(async (tx) => {
+    const accounts = await browserSessions(tokens, tx);
+    const active = accounts.find((a) => a.id === id);
+    if (!active) return null;
+    const c = await context(active.key, tx);
+    if (!c) return null;
+    await log(tx, c.team, c.login, "切换账号");
+    return { active, others: accounts.filter((a) => a.id !== id) };
+  });
+  if (!result) redirect("/?add=1&error=session");
+  await setAccounts(result.active, result.others);
+  await (await cookies()).delete(challengeCookie);
+  redirect((await landingPage(result.active.key)) ?? "/");
+}
+export async function cancelVerification() {
+  const jar = await cookies();
+  await db
+    .delete(challenges)
+    .where(eq(challenges.token, digest(jar.get(challengeCookie)?.value ?? "")));
+  jar.delete(challengeCookie);
+  redirect("/");
+}
 export async function logout() {
   const token = await sessionKey();
   const jar = await cookies();

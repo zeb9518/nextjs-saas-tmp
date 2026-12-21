@@ -1,7 +1,8 @@
+import { sessionKey, landingPage } from "@/server/workspace";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
-import { logout, verifyLogin } from "@/app/auth";
+import { cancelVerification, verifyLogin } from "@/app/auth";
 import { challengeCookie, challengeUser } from "@/server/totp";
 import { AuthLayout } from "@/features/auth/auth-layout";
 import { SubmitButton } from "@/features/auth/credentials";
@@ -11,7 +12,8 @@ import { Button } from "@/components/ui/button";
 
 export default async function Verify() {
   const token = (await cookies()).get(challengeCookie)?.value;
-  if (!token || !(await challengeUser(token))) redirect("/?error=expired");
+  if (!token || !(await challengeUser(token)))
+    redirect((await landingPage(await sessionKey())) ? "/?add=1&error=expired" : "/?error=expired");
   return (
     <AuthLayout>
       <div className="mb-5 space-y-2 sm:mb-8">
@@ -25,7 +27,7 @@ export default async function Verify() {
         <CodeField allowRecovery large />
         <SubmitButton verify />
       </ValidatedForm>
-      <form action={logout} className="mt-5 text-center">
+      <form action={cancelVerification} className="mt-5 text-center">
         <Button type="submit" variant="link" className="text-muted-foreground">
           返回登录
         </Button>

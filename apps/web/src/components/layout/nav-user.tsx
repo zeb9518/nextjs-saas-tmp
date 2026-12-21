@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { logout } from "@/app/auth";
-import { ChevronsUpDown, LogOut, BadgeCheck, ShieldCheck } from "lucide-react";
+import { logout, switchAccount } from "@/app/auth";
+import { UserPlus, ChevronsUpDown, LogOut, BadgeCheck, ShieldCheck } from "lucide-react";
 import { Button } from "../ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -22,7 +22,9 @@ export function NavUser({
   name,
   login,
   header = false,
+  accounts,
 }: {
+  accounts: { id: number; name: string; login: string }[];
   name: string;
   login: string;
   header?: boolean;
@@ -59,7 +61,7 @@ export function NavUser({
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        className="min-w-56 rounded-lg"
+        className="w-64 max-h-[80dvh] overflow-y-auto rounded-lg"
         side={header || isMobile ? "bottom" : "right"}
         align="end"
         sideOffset={4}
@@ -80,9 +82,31 @@ export function NavUser({
             账号安全
           </Link>
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {accounts.length > 0 && (
+          <DropdownMenuLabel className="text-xs text-muted-foreground">切换账号</DropdownMenuLabel>
+        )}
+        {accounts.map((a) => (
+          <DropdownMenuItem key={a.id} onSelect={() => void switchAccount(a.id)}>
+            <Avatar className="size-8">
+              <AvatarFallback>{a.name[0]?.toUpperCase()}</AvatarFallback>
+            </Avatar>
+            <span className="grid min-w-0">
+              <span className="truncate">{a.name}</span>
+              <span className="truncate text-xs text-muted-foreground">@{a.login}</span>
+            </span>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuItem asChild>
+          <Link href="/?add=1">
+            <UserPlus />
+            添加账号
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void logout()}>
           <LogOut />
-          退出登录
+          {accounts.length ? "退出当前账号" : "退出登录"}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspaceRequest } from "@/features/auth/active-account";
 import { WorkForm, WorkSubmit } from "@/components/work-form";
 import { RotateCcw } from "lucide-react";
 import { pathFor } from "@/lib/routes";
@@ -159,6 +160,7 @@ export function MenuBoard({
   team: number;
   editable: boolean;
 }) {
+  const send = useWorkspaceRequest();
   const router = useRouter();
   const [order, setOrder] = useState<{ source: Menu[]; rows: Menu[] } | null>(null);
   const rows = order?.source === items ? order.rows : items;
@@ -177,7 +179,7 @@ export function MenuBoard({
     data.set("before", JSON.stringify(before.map((m) => [m.key, m.section, m.position])));
     next.forEach((m) => data.append("keys", m.key));
     try {
-      const response = await fetch("/api/workspace", { method: "POST", body: data });
+      const response = await send(data);
       const result = await response.json();
       if (!response.ok) throw Error(result.error);
       toast.success("菜单顺序已保存");

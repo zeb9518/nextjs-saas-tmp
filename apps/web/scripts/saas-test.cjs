@@ -62,6 +62,61 @@ async function test() {
     const [a, t] = await signup(b, "owner"),
       [m, u] = await signup(b, "member");
     console.log(t, u);
+    const [multi, firstTeam] = await signup(await b.newContext(), "switcher");
+    async function menuItem(name) {
+      await multi.getByRole("button", { name: "账户菜单" }).click();
+      await multi.getByRole("menuitem", { name }).click();
+    }
+    async function add(name) {
+      await menuItem("添加账号");
+      await multi.fill("[name=user]", name + seed);
+      await multi.fill("[name=password]", password);
+      await multi.locator("button[type=submit]").click();
+    }
+    await add("member");
+    await multi.waitForURL("**/verify");
+    await multi.getByText("返回登录").click();
+    await multi.waitForURL("**/dashboard");
+    const otherTab = await multi.context().newPage();
+    await otherTab.goto(host + "/profile");
+    await otherTab.locator("input[name=team]").first().waitFor({ state: "attached" });
+    await add("owner");
+    await multi.waitForURL("**/dashboard");
+    async function checkTeam(expected) {
+      await multi.goto(host + "/profile");
+      assert.equal(Number(await multi.locator("input[name=team]").first().inputValue()), expected);
+    }
+    await checkTeam(t);
+    await otherTab.waitForFunction(
+      (expected) => Number(document.querySelector("input[name=team]")?.value) === expected,
+      t,
+    );
+    await otherTab.close();
+    await api(multi, "profile", t, { expectedLogin: "switcher" + seed, name: "stale" }, 403);
+    await menuItem(new RegExp("@switcher" + seed));
+    await multi.waitForURL("**/dashboard");
+    await checkTeam(firstTeam);
+    await menuItem("退出当前账号");
+    await multi.waitForURL(host + "/");
+    await multi.getByRole("button", { name: new RegExp("@owner" + seed) }).click();
+    await multi.waitForURL("**/dashboard");
+    await checkTeam(t);
+    await multi.setViewportSize({ width: 390, height: 740 });
+    await add("switcher");
+    await multi.waitForURL("**/dashboard");
+    await menuItem("退出当前账号");
+    await multi.waitForURL(host + "/");
+    await multi.getByRole("button", { name: new RegExp("@owner" + seed) }).click();
+    await multi.waitForURL("**/dashboard");
+    await menuItem("退出登录");
+    await multi.waitForURL(host + "/");
+    assert(
+      !(await multi.context().cookies()).some((c) =>
+        ["emp_accounts", "emp_session"].includes(c.name),
+      ),
+    );
+    await multi.close();
+    console.log("Multiple accounts PASS");
     await a.setViewportSize({ width: 375, height: 667 });
     await a.goto(host + "/profile?tab=security");
     await a.getByRole("button", { name: "更新密码" }).click();

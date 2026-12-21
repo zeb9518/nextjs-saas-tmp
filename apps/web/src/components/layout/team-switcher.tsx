@@ -1,3 +1,4 @@
+import { useWorkspaceRequest } from "@/features/auth/active-account";
 import * as React from "react";
 import { ChevronsUpDown, Plus } from "lucide-react";
 import {
@@ -30,6 +31,7 @@ export function TeamSwitcher({
   role: string;
   managed: boolean;
 }) {
+  const send = useWorkspaceRequest();
   const { isMobile } = useSidebar();
   const activeTeam = teams.find((t) => t.id === teamId)!;
   async function change(id: number) {
@@ -38,7 +40,7 @@ export function TeamSwitcher({
     body.set("id", String(id));
     body.set("op", "switch");
     try {
-      const res = await fetch("/api/workspace", { method: "POST", body });
+      const res = await send(body);
       const result = await res.json();
       if (!res.ok) {
         toast.error(result.error);

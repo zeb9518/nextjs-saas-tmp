@@ -46,6 +46,10 @@ export async function POST(request: Request) {
 
   function authorize(c: Context | null): asserts c is Context {
     check(c, "登录已失效，请重新登录");
+    check(
+      !f?.has("expectedLogin") || raw("expectedLogin") === c.login,
+      "当前账号已变更，请刷新页面",
+    );
     check(Number(raw("team")) === c.team, "当前团队已变更，请刷新页面");
     if (Object.hasOwn(required, op)) check(can(c, required[op]) && can(c, op));
   }
