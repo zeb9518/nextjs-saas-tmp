@@ -1,0 +1,55 @@
+apps/web/src/components/layout/workspace.tsx
+  s_4e11108dc3f18f::t_860ee5f03bfb8a 46,53
+  s_4e11108dc3f18f::t_6c94e97de0dd59 75,83
+  s_4e11108dc3f18f::t_c4680395d1793c 2,93-99
+apps/web/src/app/(workspace)/layout.tsx
+  s_4e11108dc3f18f::t_860ee5f03bfb8a 1,10,14,18-19
+apps/web/scripts/saas-test.cjs
+  s_4e11108dc3f18f::t_c651ace85e33e6 82-105
+  s_4e11108dc3f18f::t_14f65060c0da25 65-81,106-119
+apps/web/src/app/page.tsx
+  s_4e11108dc3f18f::t_860ee5f03bfb8a 11-12,18,21-25,29,32,35-39,42-60,98-100,106-110
+  s_4e11108dc3f18f::t_ef1ceed2c0beb3 1,13
+README.md
+  s_4e11108dc3f18f::t_c651ace85e33e6 18-21,23
+  s_4e11108dc3f18f::t_50afb27fac14d8 22
+apps/web/src/app/verify/page.tsx
+  s_4e11108dc3f18f::t_6c94e97de0dd59 5,30
+  s_4e11108dc3f18f::t_860ee5f03bfb8a 1,15-16
+apps/web/src/components/layout/nav-user.tsx
+  s_4e11108dc3f18f::t_860ee5f03bfb8a 3,25,27,85-106,109
+  s_4e11108dc3f18f::t_6c94e97de0dd59 64
+  s_4e11108dc3f18f::t_c5fb36359f63dd 2
+apps/web/src/app/auth.ts
+  s_4e11108dc3f18f::t_860ee5f03bfb8a 4-10,66-71,77,79,82,94-96,113,123,125,134,139-141,152,164,167-190
+  s_4e11108dc3f18f::t_6c94e97de0dd59 62,154
+apps/web/src/server/accounts.ts
+  s_4e11108dc3f18f::t_860ee5f03bfb8a 1-5,7-24,28-45,47-52,54-65
+  s_4e11108dc3f18f::t_6c94e97de0dd59 6,25-27,46,53,66
+apps/web/src/app/api/workspace/route.ts
+  s_4e11108dc3f18f::t_ca416306cf5b06 49-52
+apps/web/src/components/layout/team-switcher.tsx
+  s_4e11108dc3f18f::t_ed81aa9edfbd0f 1,34,43
+apps/web/src/components/work-form.tsx
+  s_4e11108dc3f18f::t_7e3b0a114f06aa 2,86,99
+apps/web/src/features/auth/active-account.tsx
+  s_4e11108dc3f18f::t_a1152e3e161d56 1-34
+apps/web/src/features/menus/menu-board.tsx
+  s_4e11108dc3f18f::t_43abe595302d33 2,163,182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5feb9646db25aa2f0c3e5606e2672094f5e3d34d",
+  "prompts": {},
+  "sessions": {
+    "s_4e11108dc3f18f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28831-97bb-7bb2-8881-89bfdcb2e93b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fuzhangbin <sprout@Mac.lan>"
+    }
+  }
+}
